@@ -1,0 +1,841 @@
+import React, { useState } from "react";
+import { z } from "zod";
+import { defineComponent } from "@openuidev/react-lang";
+import { Markdown } from "./markdown";
+import { BarChart, LineChart, Donut } from "./charts";
+
+// Every component renderer receives { props, renderNode, statementId }.
+// `props` are the named props mapped from OpenUI Lang positional args, and
+// `renderNode(child)` renders a nested component/element node.
+type R = { props: any; renderNode: (v: unknown) => React.ReactNode };
+
+const many = (renderNode: R["renderNode"], children: unknown): React.ReactNode =>
+  Array.isArray(children)
+    ? children.map((c, i) => (
+        <React.Fragment key={i}>{renderNode(c)}</React.Fragment>
+      ))
+    : null;
+
+const gapClass: Record<string, string> = {
+  none: "gap-0",
+  sm: "gap-2",
+  md: "gap-4",
+  lg: "gap-6",
+  xl: "gap-8",
+};
+
+/* ------------------------------------------------------------------ layout */
+
+const Page = defineComponent({
+  name: "Page",
+  description:
+    "Top-level page wrapper with an optional title and subtitle, followed by its child components. Use as the root for a full view.",
+  props: z.object({
+    title: z.string().optional().describe("Page title shown as an H1"),
+    children: z.array(z.any()).describe("Child components rendered in order"),
+    subtitle: z.string().optional().describe("Muted line under the title"),
+  }),
+  component: ({ props, renderNode }: R) => (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+      {props.title && (
+        <header className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
+            {props.title}
+          </h1>
+          {props.subtitle && (
+            <p className="text-slate-500 dark:text-slate-400">
+              {props.subtitle}
+            </p>
+          )}
+        </header>
+      )}
+      {many(renderNode, props.children)}
+    </div>
+  ),
+});
+
+const Stack = defineComponent({
+  name: "Stack",
+  description:
+    "Vertical stack of child components. `gap` controls spacing (none|sm|md|lg|xl).",
+  props: z.object({
+    children: z.array(z.any()).describe("Child components"),
+    gap: z.enum(["none", "sm", "md", "lg", "xl"]).optional(),
+  }),
+  component: ({ props, renderNode }: R) => (
+    <div className={`flex flex-col ${gapClass[props.gap] ?? "gap-4"}`}>
+      {many(renderNode, props.children)}
+    </div>
+  ),
+});
+
+const Row = defineComponent({
+  name: "Row",
+  description:
+    "Horizontal row of child components that wraps on small screens. `align` is start|center|end|between.",
+  props: z.object({
+    children: z.array(z.any()).describe("Child components"),
+    gap: z.enum(["none", "sm", "md", "lg", "xl"]).optional(),
+    align: z.enum(["start", "center", "end", "between"]).optional(),
+  }),
+  component: ({ props, renderNode }: R) => {
+    const align: Record<string, string> = {
+      start: "justify-start",
+      center: "justify-center",
+      end: "justify-end",
+      between: "justify-between",
+    };
+    return (
+      <div
+        className={`flex flex-wrap items-center ${gapClass[props.gap] ?? "gap-4"} ${align[props.align] ?? ""}`}
+      >
+        {many(renderNode, props.children)}
+      </div>
+    );
+  },
+});
+
+const Grid = defineComponent({
+  name: "Grid",
+  description:
+    "Responsive grid of child components. `columns` sets the max column count (1-4), collapsing on narrow screens.",
+  props: z.object({
+    children: z.array(z.any()).describe("Child components"),
+    columns: z.number().optional().describe("1-4, default 2"),
+  }),
+  component: ({ props, renderNode }: R) => {
+    const cols: Record<number, string> = {
+      1: "sm:grid-cols-1",
+      2: "sm:grid-cols-2",
+      3: "sm:grid-cols-2 lg:grid-cols-3",
+      4: "sm:grid-cols-2 lg:grid-cols-4",
+    };
+    const c = cols[Math.min(4, Math.max(1, Math.round(props.columns ?? 2)))];
+    return (
+      <div className={`grid grid-cols-1 gap-4 ${c}`}>
+        {many(renderNode, props.children)}
+      </div>
+    );
+  },
+});
+
+const Section = defineComponent({
+  name: "Section",
+  description: "A titled section grouping child components under a heading.",
+  props: z.object({
+    title: z.string().describe("Section heading"),
+    children: z.array(z.any()).describe("Child components"),
+    subtitle: z.string().optional(),
+  }),
+  component: ({ props, renderNode }: R) => (
+    <section className="flex flex-col gap-3">
+      <div>
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          {props.title}
+        </h2>
+        {props.subtitle && (
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {props.subtitle}
+          </p>
+        )}
+      </div>
+      {many(renderNode, props.children)}
+    </section>
+  ),
+});
+
+const Card = defineComponent({
+  name: "Card",
+  description:
+    "A bordered surface for grouping content, with an optional title/subtitle header and an accent color bar.",
+  props: z.object({
+    children: z.array(z.any()).describe("Child components inside the card"),
+    title: z.string().optional(),
+    subtitle: z.string().optional(),
+    accent: z
+      .enum(["none", "indigo", "emerald", "amber", "rose", "sky"])
+      .optional(),
+  }),
+  component: ({ props, renderNode }: R) => {
+    const accents: Record<string, string> = {
+      none: "",
+      indigo: "border-t-4 border-t-indigo-500",
+      emerald: "border-t-4 border-t-emerald-500",
+      amber: "border-t-4 border-t-amber-500",
+      rose: "border-t-4 border-t-rose-500",
+      sky: "border-t-4 border-t-sky-500",
+    };
+    return (
+      <div
+        className={`rounded-xl border border-black/10 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900 ${accents[props.accent] ?? ""}`}
+      >
+        {(props.title || props.subtitle) && (
+          <div className="mb-3">
+            {props.title && (
+              <h3 className="font-semibold text-slate-900 dark:text-slate-100">
+                {props.title}
+              </h3>
+            )}
+            {props.subtitle && (
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                {props.subtitle}
+              </p>
+            )}
+          </div>
+        )}
+        <div className="flex flex-col gap-3">
+          {many(renderNode, props.children)}
+        </div>
+      </div>
+    );
+  },
+});
+
+/* -------------------------------------------------------------------- text */
+
+const Heading = defineComponent({
+  name: "Heading",
+  description: "A heading. `level` 1-4 controls size.",
+  props: z.object({
+    text: z.string(),
+    level: z.number().optional().describe("1-4, default 2"),
+  }),
+  component: ({ props }: R) => {
+    const lvl = Math.min(4, Math.max(1, Math.round(props.level ?? 2)));
+    const sizes: Record<number, string> = {
+      1: "text-2xl font-bold",
+      2: "text-xl font-bold",
+      3: "text-lg font-semibold",
+      4: "text-base font-semibold",
+    };
+    return (
+      <p className={`${sizes[lvl]} text-slate-900 dark:text-slate-100`}>
+        {props.text}
+      </p>
+    );
+  },
+});
+
+const Text = defineComponent({
+  name: "Text",
+  description: "A paragraph of plain text. Set `muted` for secondary text.",
+  props: z.object({
+    text: z.string(),
+    muted: z.boolean().optional(),
+  }),
+  component: ({ props }: R) => (
+    <p
+      className={`leading-relaxed ${props.muted ? "text-slate-500 dark:text-slate-400" : "text-slate-700 dark:text-slate-300"}`}
+    >
+      {props.text}
+    </p>
+  ),
+});
+
+const MarkdownC = defineComponent({
+  name: "Markdown",
+  description:
+    "Render Markdown text (headings, lists, code fences, blockquotes, bold/italic/links). Prefer this for any rich prose.",
+  props: z.object({
+    content: z.string().describe("Markdown source"),
+  }),
+  component: ({ props }: R) => <Markdown text={props.content ?? ""} />,
+});
+
+const Code = defineComponent({
+  name: "Code",
+  description: "A monospaced code block with an optional language label.",
+  props: z.object({
+    code: z.string(),
+    language: z.string().optional(),
+  }),
+  component: ({ props }: R) => (
+    <div className="overflow-hidden rounded-lg ring-1 ring-white/10">
+      {props.language && (
+        <div className="bg-slate-800 px-4 py-1.5 font-mono text-xs text-slate-400">
+          {props.language}
+        </div>
+      )}
+      <pre className="overflow-x-auto bg-slate-900 p-4 text-sm leading-relaxed text-slate-100">
+        <code className="font-mono">{props.code}</code>
+      </pre>
+    </div>
+  ),
+});
+
+const Badge = defineComponent({
+  name: "Badge",
+  description: "A small status pill. `tone` is neutral|info|success|warning|danger.",
+  props: z.object({
+    label: z.string(),
+    tone: z
+      .enum(["neutral", "info", "success", "warning", "danger"])
+      .optional(),
+  }),
+  component: ({ props }: R) => {
+    const tones: Record<string, string> = {
+      neutral:
+        "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
+      info: "bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300",
+      success:
+        "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+      warning:
+        "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
+      danger: "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300",
+    };
+    return (
+      <span
+        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${tones[props.tone ?? "neutral"]}`}
+      >
+        {props.label}
+      </span>
+    );
+  },
+});
+
+const Divider = defineComponent({
+  name: "Divider",
+  description: "A horizontal divider line.",
+  props: z.object({}),
+  component: () => <hr className="border-black/10 dark:border-white/10" />,
+});
+
+/* -------------------------------------------------------------------- data */
+
+const Stat = defineComponent({
+  name: "Stat",
+  description:
+    "A KPI stat card: a label, a big value, and an optional delta with an up|down|flat trend that colors the delta.",
+  props: z.object({
+    label: z.string(),
+    value: z.string(),
+    delta: z.string().optional(),
+    trend: z.enum(["up", "down", "flat"]).optional(),
+  }),
+  component: ({ props }: R) => {
+    const trendCls: Record<string, string> = {
+      up: "text-emerald-600 dark:text-emerald-400",
+      down: "text-rose-600 dark:text-rose-400",
+      flat: "text-slate-500 dark:text-slate-400",
+    };
+    const arrow: Record<string, string> = { up: "▲", down: "▼", flat: "—" };
+    const t = props.trend ?? "flat";
+    return (
+      <div className="rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-slate-900">
+        <div className="text-sm text-slate-500 dark:text-slate-400">
+          {props.label}
+        </div>
+        <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
+          {props.value}
+        </div>
+        {props.delta && (
+          <div className={`mt-1 text-sm font-medium ${trendCls[t]}`}>
+            {arrow[t]} {props.delta}
+          </div>
+        )}
+      </div>
+    );
+  },
+});
+
+const Table = defineComponent({
+  name: "Table",
+  description:
+    "A data table. `columns` is an array of header strings; `rows` is an array of string arrays (one per row).",
+  props: z.object({
+    columns: z.array(z.string()).describe("Header cells"),
+    rows: z.array(z.array(z.string())).describe("Row cells"),
+  }),
+  component: ({ props }: R) => (
+    <div className="overflow-x-auto rounded-xl border border-black/10 dark:border-white/10">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 dark:bg-slate-800/60">
+          <tr>
+            {(props.columns ?? []).map((c: string, i: number) => (
+              <th
+                key={i}
+                className="px-4 py-2.5 font-semibold text-slate-700 dark:text-slate-200"
+              >
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-black/5 dark:divide-white/5">
+          {(props.rows ?? []).map((row: string[], ri: number) => (
+            <tr
+              key={ri}
+              className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40"
+            >
+              {row.map((cell, ci) => (
+                <td
+                  key={ci}
+                  className="px-4 py-2.5 text-slate-600 dark:text-slate-300"
+                >
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ),
+});
+
+const KeyValue = defineComponent({
+  name: "KeyValue",
+  description:
+    "A definition list of key/value pairs. `items` is an array of { key, value } objects.",
+  props: z.object({
+    items: z.array(z.object({ key: z.string(), value: z.string() })),
+  }),
+  component: ({ props }: R) => (
+    <dl className="divide-y divide-black/5 rounded-xl border border-black/10 dark:divide-white/5 dark:border-white/10">
+      {(props.items ?? []).map(
+        (it: { key: string; value: string }, i: number) => (
+          <div key={i} className="flex justify-between gap-4 px-4 py-2.5">
+            <dt className="text-sm text-slate-500 dark:text-slate-400">
+              {it.key}
+            </dt>
+            <dd className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              {it.value}
+            </dd>
+          </div>
+        ),
+      )}
+    </dl>
+  ),
+});
+
+const ListC = defineComponent({
+  name: "List",
+  description: "A bulleted or numbered list. `items` is an array of strings.",
+  props: z.object({
+    items: z.array(z.string()),
+    ordered: z.boolean().optional(),
+  }),
+  component: ({ props }: R) => {
+    const items = props.items ?? [];
+    const cls =
+      "space-y-1 pl-6 text-slate-700 dark:text-slate-300 " +
+      (props.ordered ? "list-decimal" : "list-disc");
+    return props.ordered ? (
+      <ol className={cls}>
+        {items.map((it: string, i: number) => (
+          <li key={i}>{it}</li>
+        ))}
+      </ol>
+    ) : (
+      <ul className={cls}>
+        {items.map((it: string, i: number) => (
+          <li key={i}>{it}</li>
+        ))}
+      </ul>
+    );
+  },
+});
+
+const Timeline = defineComponent({
+  name: "Timeline",
+  description:
+    "A vertical timeline. `items` is an array of { title, time?, description? }.",
+  props: z.object({
+    items: z.array(
+      z.object({
+        title: z.string(),
+        time: z.string().optional(),
+        description: z.string().optional(),
+      }),
+    ),
+  }),
+  component: ({ props }: R) => (
+    <ol className="relative ml-3 border-l border-black/10 dark:border-white/10">
+      {(props.items ?? []).map((it: any, i: number) => (
+        <li key={i} className="mb-5 ml-5">
+          <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full bg-indigo-500 ring-4 ring-white dark:ring-slate-950" />
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="font-medium text-slate-900 dark:text-slate-100">
+              {it.title}
+            </p>
+            {it.time && (
+              <span className="text-xs text-slate-400">{it.time}</span>
+            )}
+          </div>
+          {it.description && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              {it.description}
+            </p>
+          )}
+        </li>
+      ))}
+    </ol>
+  ),
+});
+
+const Progress = defineComponent({
+  name: "Progress",
+  description: "A progress bar. `value` and optional `max` (default 100).",
+  props: z.object({
+    value: z.number(),
+    label: z.string().optional(),
+    max: z.number().optional(),
+  }),
+  component: ({ props }: R) => {
+    const max = props.max ?? 100;
+    const pct = Math.max(0, Math.min(100, (props.value / max) * 100));
+    return (
+      <div>
+        {(props.label || true) && (
+          <div className="mb-1 flex justify-between text-sm">
+            <span className="text-slate-600 dark:text-slate-300">
+              {props.label ?? ""}
+            </span>
+            <span className="tabular-nums text-slate-500 dark:text-slate-400">
+              {Math.round(pct)}%
+            </span>
+          </div>
+        )}
+        <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+          <div
+            className="h-full rounded-full bg-indigo-500 transition-all"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      </div>
+    );
+  },
+});
+
+/* ---------------------------------------------------------------- feedback */
+
+const Alert = defineComponent({
+  name: "Alert",
+  description:
+    "A callout banner. `tone` is info|success|warning|danger, with an optional bold title.",
+  props: z.object({
+    message: z.string(),
+    tone: z.enum(["info", "success", "warning", "danger"]).optional(),
+    title: z.string().optional(),
+  }),
+  component: ({ props }: R) => {
+    const tones: Record<string, string> = {
+      info: "bg-sky-50 border-sky-200 text-sky-800 dark:bg-sky-500/10 dark:border-sky-500/30 dark:text-sky-200",
+      success:
+        "bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-200",
+      warning:
+        "bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-200",
+      danger:
+        "bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-500/10 dark:border-rose-500/30 dark:text-rose-200",
+    };
+    const icons: Record<string, string> = {
+      info: "ℹ️",
+      success: "✅",
+      warning: "⚠️",
+      danger: "⛔",
+    };
+    const tone = props.tone ?? "info";
+    return (
+      <div className={`flex gap-3 rounded-lg border p-4 ${tones[tone]}`}>
+        <span aria-hidden>{icons[tone]}</span>
+        <div>
+          {props.title && <p className="font-semibold">{props.title}</p>}
+          <p className="text-sm">{props.message}</p>
+        </div>
+      </div>
+    );
+  },
+});
+
+const Callout = defineComponent({
+  name: "Callout",
+  description:
+    "A highlighted box with an emoji icon and optional title, wrapping child components.",
+  props: z.object({
+    children: z.array(z.any()),
+    icon: z.string().optional().describe("An emoji"),
+    title: z.string().optional(),
+  }),
+  component: ({ props, renderNode }: R) => (
+    <div className="flex gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10">
+      <span className="text-xl" aria-hidden>
+        {props.icon ?? "💡"}
+      </span>
+      <div className="flex flex-col gap-2">
+        {props.title && (
+          <p className="font-semibold text-slate-900 dark:text-slate-100">
+            {props.title}
+          </p>
+        )}
+        {many(renderNode, props.children)}
+      </div>
+    </div>
+  ),
+});
+
+/* ------------------------------------------------------------- interactive */
+
+const Button = defineComponent({
+  name: "Button",
+  description:
+    "A button (visual). `tone` is primary|secondary|danger|ghost. Optional `href` turns it into a link.",
+  props: z.object({
+    label: z.string(),
+    tone: z.enum(["primary", "secondary", "danger", "ghost"]).optional(),
+    href: z.string().optional(),
+  }),
+  component: ({ props }: R) => {
+    const tones: Record<string, string> = {
+      primary: "bg-indigo-600 text-white hover:bg-indigo-500",
+      secondary:
+        "bg-slate-100 text-slate-800 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600",
+      danger: "bg-rose-600 text-white hover:bg-rose-500",
+      ghost:
+        "text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-500/10",
+    };
+    const cls = `inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition-colors ${tones[props.tone ?? "primary"]}`;
+    return props.href ? (
+      <a href={props.href} target="_blank" rel="noreferrer noopener" className={cls}>
+        {props.label}
+      </a>
+    ) : (
+      <button type="button" className={cls}>
+        {props.label}
+      </button>
+    );
+  },
+});
+
+const Link = defineComponent({
+  name: "Link",
+  description: "An inline hyperlink.",
+  props: z.object({
+    label: z.string(),
+    href: z.string(),
+  }),
+  component: ({ props }: R) => (
+    <a
+      href={props.href}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="font-medium text-indigo-600 underline decoration-indigo-400/50 underline-offset-2 hover:decoration-indigo-500 dark:text-indigo-400"
+    >
+      {props.label}
+    </a>
+  ),
+});
+
+const Tabs = defineComponent({
+  name: "Tabs",
+  description:
+    "A tabbed panel. `tabs` is an array of { label, content } where content is any single component.",
+  props: z.object({
+    tabs: z.array(z.object({ label: z.string(), content: z.any() })),
+  }),
+  component: ({ props, renderNode }: R) => {
+    const [active, setActive] = useState(0);
+    const tabs = props.tabs ?? [];
+    return (
+      <div>
+        <div className="flex gap-1 border-b border-black/10 dark:border-white/10">
+          {tabs.map((t: any, i: number) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => setActive(i)}
+              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                active === i
+                  ? "border-indigo-500 text-indigo-600 dark:text-indigo-400"
+                  : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="pt-4">{renderNode(tabs[active]?.content)}</div>
+      </div>
+    );
+  },
+});
+
+const Accordion = defineComponent({
+  name: "Accordion",
+  description:
+    "Collapsible sections. `items` is an array of { title, content } where content is any single component.",
+  props: z.object({
+    items: z.array(z.object({ title: z.string(), content: z.any() })),
+  }),
+  component: ({ props, renderNode }: R) => {
+    const [open, setOpen] = useState<number | null>(0);
+    return (
+      <div className="divide-y divide-black/10 overflow-hidden rounded-xl border border-black/10 dark:divide-white/10 dark:border-white/10">
+        {(props.items ?? []).map((it: any, i: number) => (
+          <div key={i}>
+            <button
+              type="button"
+              onClick={() => setOpen(open === i ? null : i)}
+              className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium text-slate-800 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-800/50"
+            >
+              <span>{it.title}</span>
+              <span
+                className={`transition-transform ${open === i ? "rotate-180" : ""}`}
+              >
+                ▾
+              </span>
+            </button>
+            {open === i && (
+              <div className="px-4 pb-4 pt-1">{renderNode(it.content)}</div>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  },
+});
+
+/* ------------------------------------------------------------------ charts */
+
+const chartWrap =
+  (Chart: React.ComponentType<{ data: any[] }>) =>
+  ({ props }: R) => (
+    <div className="rounded-xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-slate-900">
+      {props.title && (
+        <h3 className="mb-4 font-semibold text-slate-900 dark:text-slate-100">
+          {props.title}
+        </h3>
+      )}
+      <Chart data={props.data ?? []} />
+    </div>
+  );
+
+const chartData = z
+  .array(
+    z.object({
+      label: z.string().optional(),
+      value: z.number().optional(),
+      color: z.string().optional(),
+    }),
+  )
+  .describe("Array of { label, value, color? } points");
+
+const BarChartC = defineComponent({
+  name: "BarChart",
+  description: "A vertical bar chart. `data` is an array of { label, value }.",
+  props: z.object({ data: chartData, title: z.string().optional() }),
+  component: chartWrap(BarChart),
+});
+
+const LineChartC = defineComponent({
+  name: "LineChart",
+  description: "A line chart. `data` is an array of { label, value }.",
+  props: z.object({ data: chartData, title: z.string().optional() }),
+  component: chartWrap(LineChart),
+});
+
+const DonutC = defineComponent({
+  name: "Donut",
+  description:
+    "A donut/pie chart with a legend. `data` is an array of { label, value }.",
+  props: z.object({ data: chartData, title: z.string().optional() }),
+  component: chartWrap(Donut),
+});
+
+/* ------------------------------------------------------------------- media */
+
+const Image = defineComponent({
+  name: "Image",
+  description: "An image with an optional caption.",
+  props: z.object({
+    src: z.string(),
+    alt: z.string().optional(),
+    caption: z.string().optional(),
+  }),
+  component: ({ props }: R) => (
+    <figure className="overflow-hidden rounded-xl border border-black/10 dark:border-white/10">
+      <img
+        src={props.src}
+        alt={props.alt ?? ""}
+        className="h-auto w-full object-cover"
+      />
+      {props.caption && (
+        <figcaption className="bg-slate-50 px-4 py-2 text-center text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+          {props.caption}
+        </figcaption>
+      )}
+    </figure>
+  ),
+});
+
+const Avatar = defineComponent({
+  name: "Avatar",
+  description:
+    "A circular avatar showing an image, or the initials of `name` when no `src` is given.",
+  props: z.object({
+    name: z.string(),
+    src: z.string().optional(),
+  }),
+  component: ({ props }: R) => {
+    const initials = (props.name ?? "?")
+      .split(/\s+/)
+      .map((w: string) => w[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase();
+    return props.src ? (
+      <img
+        src={props.src}
+        alt={props.name}
+        className="h-10 w-10 rounded-full object-cover"
+      />
+    ) : (
+      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+        {initials}
+      </span>
+    );
+  },
+});
+
+/* --------------------------------------------------------------- library */
+
+export const COMPONENTS = [
+  Page,
+  Stack,
+  Row,
+  Grid,
+  Section,
+  Card,
+  Heading,
+  Text,
+  MarkdownC,
+  Code,
+  Badge,
+  Divider,
+  Stat,
+  Table,
+  KeyValue,
+  ListC,
+  Timeline,
+  Progress,
+  Alert,
+  Callout,
+  Button,
+  Link,
+  Tabs,
+  Accordion,
+  BarChartC,
+  LineChartC,
+  DonutC,
+  Image,
+  Avatar,
+];
+
+export const COMPONENT_GROUPS = [
+  { name: "Layout", components: ["Page", "Stack", "Row", "Grid", "Section", "Card", "Divider"] },
+  { name: "Text", components: ["Heading", "Text", "Markdown", "Code", "Badge"] },
+  { name: "Data", components: ["Stat", "Table", "KeyValue", "List", "Timeline", "Progress"] },
+  { name: "Feedback", components: ["Alert", "Callout"] },
+  { name: "Interactive", components: ["Button", "Link", "Tabs", "Accordion"] },
+  { name: "Charts", components: ["BarChart", "LineChart", "Donut"] },
+  { name: "Media", components: ["Image", "Avatar"] },
+];

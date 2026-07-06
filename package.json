@@ -1,0 +1,39 @@
+{
+  "name": "lumen",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A local web canvas that lets a coding agent describe rich UI (OpenUI Lang) and see it rendered live on localhost. Ships an MCP server + CLI.",
+  "bin": {
+    "lumen": "src/cli/lumen.ts"
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "serve": "bun src/cli/lumen.ts serve",
+    "mcp": "bun src/cli/lumen.ts mcp",
+    "prompt": "bun src/cli/lumen.ts prompt",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@openuidev/lang-core": "^0.2.7",
+    "@openuidev/react-lang": "^0.2.8",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "bun-types": "^1.1.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0"
+  },
+  "engines": {
+    "bun": ">=1.1.0"
+  }
+}

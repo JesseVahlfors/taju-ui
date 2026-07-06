@@ -1,0 +1,124 @@
+# lumen ✦
+
+**A live canvas that lets a coding agent describe rich UI — and see it rendered in your browser.**
+
+Your agent doesn't return a wall of text. It calls a tool, describes an interface
+in a compact declarative language ([OpenUI Lang](https://openui.com) by
+thesys), and lumen renders it live on `localhost` with a polished,
+Tailwind-styled component set: stat cards, tables, charts, timelines, tabs,
+markdown, callouts, and more.
+
+```
+ agent ──(render_ui / lumen render)──▶  lumen server ──WebSocket──▶  your browser
+        OpenUI Lang program                (Bun)                     live rich UI
+```
+
+- **Two ways in** — an **MCP server** (for Claude Code & other agents) and a **CLI**.
+- **Rich components** — ~29 Tailwind components (layout, data, charts, feedback, interactive).
+- **Live** — every render hot-swaps the browser view over a WebSocket; a history rail keeps past renders.
+- **Self-correcting** — `render_ui` validates the program server-side and reports unknown components / missing props back to the agent.
+- **No API keys, offline** — the agent *is* the model, so lumen just parses and renders. Nothing leaves your machine.
+
+---
+
+## Quick start
+
+Requires [Bun](https://bun.sh) ≥ 1.1.
+
+```bash
+bun install
+bun run build        # bundles the web UI into ./dist
+```
+
+### Use it from the CLI
+
+```bash
+bun run serve                        # starts http://localhost:4123 and opens your browser
+echo 'root = Page("Hello", [s])
+s = Stat("Revenue", "$1.2M", "+12%", "up")' | bun src/cli/lumen.ts render -
+```
+
+The browser updates instantly. See `lumen prompt` for the full language + component guide.
+
+### Use it from Claude Code (MCP)
+
+Register lumen as an MCP server. Add to `~/.claude/settings.json` (or a project
+`.mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "lumen": {
+      "command": "bun",
+      "args": ["/home/s9k/Documents/s9k/lumen/src/cli/lumen.ts", "mcp"],
+      "env": { "LUMEN_PORT": "4123" }
+    }
+  }
+}
+```
+
+Then just ask your agent to *"show me X with lumen"*. It will:
+
+1. call **`get_ui_guide`** to learn the component vocabulary,
+2. call **`render_ui`** with an OpenUI Lang program,
+3. — and the UI appears at `http://localhost:4123` (opened automatically on the first render).
+
+Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`.
+
+---
+
+## The language (OpenUI Lang)
+
+One statement per line, positional args, `root` is the entry point:
+
+```
+root = Page("Quarterly Review", [kpis, note], "Q4 FY26")
+kpis = Grid([r, u, c], 3)
+r = Stat("Revenue", "$1.24M", "+18% QoQ", "up")
+u = Stat("Active users", "451k", "+9%", "up")
+c = Stat("Churn", "2.1%", "-0.3pp", "down")
+note = Callout([body], "📈", "Takeaway")
+body = Markdown("Revenue growth is **accelerating**.")
+```
+
+Run `lumen prompt` (or the `get_ui_guide` tool) to print the authoritative,
+always-in-sync catalog. Component families:
+
+| Family | Components |
+| --- | --- |
+| **Layout** | `Page` `Stack` `Row` `Grid` `Section` `Card` `Divider` |
+| **Text** | `Heading` `Text` `Markdown` `Code` `Badge` |
+| **Data** | `Stat` `Table` `KeyValue` `List` `Timeline` `Progress` |
+| **Feedback** | `Alert` `Callout` |
+| **Interactive** | `Button` `Link` `Tabs` `Accordion` |
+| **Charts** | `BarChart` `LineChart` `Donut` |
+| **Media** | `Image` `Avatar` |
+
+---
+
+## CLI reference
+
+```
+lumen serve [--port <n>] [--no-open]   Start the web UI server
+lumen mcp   [--port <n>]               Run as an MCP server over stdio
+lumen render <file|-> [--title <t>]    Send an OpenUI Lang doc to a running server
+lumen clear                            Clear the current view
+lumen prompt                           Print the OpenUI Lang guide + catalog
+```
+
+Env: `LUMEN_PORT` (default `4123`), `LUMEN_OPEN` (`0` = never open a browser, `1` = force).
+
+---
+
+## How it works
+
+- **`src/lib/`** — the component library: Zod-typed [`defineComponent`](https://openui.com) definitions with React + Tailwind renderers, shared by the browser (to render) and the server (to generate the guide, so the two never drift).
+- **`src/server/app.ts`** — a `Bun.serve` server: static SPA + `/api/render` + a WebSocket that broadcasts each new document.
+- **`src/mcp/mcp.ts`** — the MCP stdio server; hosts the web server in-process and validates programs with `@openuidev/lang-core`'s parser.
+- **`web/`** — a Vite + React SPA that subscribes over WebSocket and renders the current program with `<Renderer>` from `@openuidev/react-lang`.
+
+Built on the MIT-licensed [OpenUI](https://github.com/thesysdev/openui) by thesys.
+
+## License
+
+MIT

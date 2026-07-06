@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "lumen": {
+      "command": "bun",
+      "args": ["src/cli/lumen.ts", "mcp"],
+      "env": { "LUMEN_PORT": "4123" }
+    }
+  }
+}

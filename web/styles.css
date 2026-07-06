@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+/* Enable class-based dark mode (toggled by adding `.dark` on <html>),
+   while still respecting the system preference by default. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* The component library lives outside this web root; make sure Tailwind
+   scans it so all the utility classes it uses are generated. */
+@source "../src";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica,
+    Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

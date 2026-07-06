@@ -1,0 +1,129 @@
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
+import { createParser } from "@openuidev/lang-core";
+import { createServer, openBrowser, logInfo, type LumenServer } from "../server/app";
+import { library, guide } from "../lib/library";
+
+// Validate an OpenUI Lang program against the component library and return
+// human-readable warnings the agent can act on (unknown components, missing
+// required props, unresolved references). Rendering is permissive, so these
+// are advisory — but surfacing them lets the agent self-correct.
+function validate(ui: string): string[] {
+  try {
+    const parser = createParser(library.toJSONSchema(), "Page");
+    const result: any = parser.parse(ui);
+    const out: string[] = [];
+    for (const e of result?.meta?.errors ?? []) {
+      out.push(`${e.code ?? "error"}: ${e.message ?? JSON.stringify(e)}`);
+    }
+    for (const ref of result?.meta?.unresolved ?? []) {
+      out.push(`unresolved-reference: '${ref}' is used but never defined`);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function runMcp() {
+  const port = Number(process.env.LUMEN_PORT ?? 4123);
+  const app: LumenServer = createServer({ port });
+  logInfo(`web UI at ${app.url} — open it to watch renders live`);
+  if (process.env.LUMEN_OPEN === "1") openBrowser(app.url);
+
+  let opened = false;
+
+  const server = new Server(
+    { name: "lumen", version: "0.1.0" },
+    { capabilities: { tools: {} } },
+  );
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: [
+      {
+        name: "render_ui",
+        description:
+          "Render a rich UI in the user's browser by describing it in OpenUI Lang. " +
+          "Call get_ui_guide FIRST if you don't know the syntax and component list. " +
+          "The whole `ui` argument must be a valid OpenUI Lang program that defines `root`. " +
+          "Each render replaces the current view live at " +
+          `${app.url}.`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            ui: {
+              type: "string",
+              description:
+                "A complete OpenUI Lang program, e.g.\nroot = Page(\"Report\", [s])\ns = Stat(\"Revenue\", \"$1.2M\", \"+12%\", \"up\")",
+            },
+            title: {
+              type: "string",
+              description: "Optional short label for this render (shown in history).",
+            },
+          },
+          required: ["ui"],
+        },
+      },
+      {
+        name: "get_ui_guide",
+        description:
+          "Return the OpenUI Lang syntax rules and the full catalog of available components with their signatures. Read this before calling render_ui the first time.",
+        inputSchema: { type: "object", properties: {} },
+      },
+      {
+        name: "clear_ui",
+        description: "Clear the current view in the browser.",
+        inputSchema: { type: "object", properties: {} },
+      },
+    ],
+  }));
+
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    const { name, arguments: args } = req.params;
+
+    if (name === "get_ui_guide") {
+      return { content: [{ type: "text", text: guide() }] };
+    }
+
+    if (name === "clear_ui") {
+      app.clear();
+      return { content: [{ type: "text", text: "Cleared the view." }] };
+    }
+
+    if (name === "render_ui") {
+      const ui = String((args as any)?.ui ?? "");
+      const title = (args as any)?.title ?? null;
+      if (!ui.trim()) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Error: `ui` is empty." }],
+        };
+      }
+      const doc = app.render(ui, title);
+      if (!opened) {
+        opened = true;
+        if (process.env.LUMEN_OPEN !== "0") openBrowser(app.url);
+      }
+      const warnings = validate(ui);
+      let text = `Rendered (seq ${doc.seq}) at ${app.url} — the browser view updated live.`;
+      if (warnings.length) {
+        text +=
+          "\n\nValidation warnings (the view still rendered what it could — fix these for a clean result):\n- " +
+          warnings.join("\n- ");
+      }
+      return { content: [{ type: "text", text }] };
+    }
+
+    return {
+      isError: true,
+      content: [{ type: "text", text: `Unknown tool: ${name}` }],
+    };
+  });
+
+  await server.connect(new StdioServerTransport());
+  logInfo("MCP server ready on stdio");
+}

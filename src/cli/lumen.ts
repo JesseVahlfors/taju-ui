@@ -1,0 +1,120 @@
+#!/usr/bin/env bun
+import { createServer, openBrowser } from "../server/app";
+import { guide } from "../lib/library";
+import { runMcp } from "../mcp/mcp";
+
+const HELP = `lumen — a live canvas for agent-described rich UI
+
+Usage:
+  lumen serve [--port <n>] [--no-open]   Start the web UI server (for CLI-driven rendering)
+  lumen mcp   [--port <n>]               Run as an MCP server over stdio (for coding agents)
+  lumen render <file|-> [--title <t>]    Send an OpenUI Lang doc to a running server ('-' = stdin)
+  lumen clear                            Clear the current view
+  lumen prompt                           Print the OpenUI Lang guide + component catalog
+  lumen help                             Show this help
+
+Env:
+  LUMEN_PORT   Port to bind / target (default 4123)
+  LUMEN_OPEN   '0' to never auto-open a browser, '1' to force it
+`;
+
+function flag(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+function has(args: string[], name: string): boolean {
+  return args.includes(name);
+}
+
+function port(args: string[]): number {
+  return Number(flag(args, "--port") ?? process.env.LUMEN_PORT ?? 4123);
+}
+function baseUrl(args: string[]): string {
+  return flag(args, "--url") ?? `http://localhost:${port(args)}`;
+}
+
+async function main() {
+  const [cmd, ...args] = process.argv.slice(2);
+
+  switch (cmd) {
+    case "serve": {
+      const app = createServer({ port: port(args) });
+      console.error(`[lumen] serving at ${app.url}`);
+      console.error(`[lumen] point 'lumen render' or your agent's MCP client here.`);
+      if (!has(args, "--no-open") && process.env.LUMEN_OPEN !== "0") {
+        openBrowser(app.url);
+      }
+      // Bun.serve keeps the process alive.
+      break;
+    }
+
+    case "mcp": {
+      await runMcp();
+      break;
+    }
+
+    case "render": {
+      const src = args[0];
+      if (!src) {
+        console.error("Usage: lumen render <file|->");
+        process.exit(1);
+      }
+      const ui =
+        src === "-"
+          ? await Bun.stdin.text()
+          : await Bun.file(src).text();
+      const title = flag(args, "--title") ?? null;
+      const url = `${baseUrl(args)}/api/render`;
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ui, title }),
+        });
+        const data: any = await res.json();
+        if (data.ok) {
+          console.error(`[lumen] rendered (seq ${data.seq}) at ${data.url}`);
+        } else {
+          console.error(`[lumen] error: ${data.error}`);
+          process.exit(1);
+        }
+      } catch {
+        console.error(
+          `[lumen] could not reach ${url}. Start it first with 'lumen serve' (or run the MCP server).`,
+        );
+        process.exit(1);
+      }
+      break;
+    }
+
+    case "clear": {
+      try {
+        await fetch(`${baseUrl(args)}/api/clear`, { method: "POST" });
+        console.error("[lumen] cleared");
+      } catch {
+        console.error("[lumen] could not reach the server.");
+        process.exit(1);
+      }
+      break;
+    }
+
+    case "prompt": {
+      console.log(guide());
+      break;
+    }
+
+    case "help":
+    case "--help":
+    case "-h":
+    case undefined:
+      console.log(HELP);
+      break;
+
+    default:
+      console.error(`Unknown command: ${cmd}\n`);
+      console.log(HELP);
+      process.exit(1);
+  }
+}
+
+main();
