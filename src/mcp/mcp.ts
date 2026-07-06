@@ -29,9 +29,10 @@ function validate(ui: string): string[] {
   }
 }
 
-export async function runMcp() {
+export async function runMcp(opts: { host?: string } = {}) {
   const port = Number(process.env.LUMEN_PORT ?? 4123);
-  const app: LumenServer = createServer({ port });
+  const host = opts.host ?? process.env.LUMEN_HOST;
+  const app: LumenServer = createServer({ port, host });
   logInfo(`web UI at ${app.url} — open it to watch renders live`);
   if (process.env.LUMEN_OPEN === "1") openBrowser(app.url);
 

@@ -6,8 +6,8 @@ import { runMcp } from "../mcp/mcp";
 const HELP = `lumen — a live canvas for agent-described rich UI
 
 Usage:
-  lumen serve [--port <n>] [--no-open]   Start the web UI server (for CLI-driven rendering)
-  lumen mcp   [--port <n>]               Run as an MCP server over stdio (for coding agents)
+  lumen serve [--port <n>] [--host <h>] [--no-open]   Start the web UI server (for CLI-driven rendering)
+  lumen mcp   [--port <n>] [--host <h>]               Run as an MCP server over stdio (for coding agents)
   lumen render <file|-> [--title <t>]    Send an OpenUI Lang doc to a running server ('-' = stdin)
   lumen clear                            Clear the current view
   lumen feedback [--wait <secs>]         Drain pending user questions/comments ('--wait' long-polls)
@@ -39,7 +39,7 @@ async function main() {
 
   switch (cmd) {
     case "serve": {
-      const app = createServer({ port: port(args) });
+      const app = createServer({ port: port(args), host: flag(args, "--host") });
       console.error(`[lumen] serving at ${app.url}`);
       console.error(`[lumen] point 'lumen render' or your agent's MCP client here.`);
       if (!has(args, "--no-open") && process.env.LUMEN_OPEN !== "0") {
@@ -50,7 +50,7 @@ async function main() {
     }
 
     case "mcp": {
-      await runMcp();
+      await runMcp({ host: flag(args, "--host") });
       break;
     }
 
