@@ -2,6 +2,9 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import { createPortal } from "react-dom";
 import type { Feedback } from "./types";
 
+/** Per-part source diff of the current render vs. its predecessor. */
+export type PartDiff = { before: string | null; after: string; seq: number };
+
 export type AnnotateCtx = {
   /** Comment layer on — parts become selectable (toggled from the header). */
   mode: boolean;
@@ -11,6 +14,8 @@ export type AnnotateCtx = {
   toggle: (sid: string, el: HTMLElement) => void;
   close: () => void;
   commentsFor: (sid: string) => Feedback[];
+  /** How this part changed in the current render, or null if unchanged. */
+  diffFor: (sid: string) => PartDiff | null;
   add: (sid: string, text: string) => void;
   labelFor: (sid: string) => string;
 };
@@ -21,6 +26,7 @@ const Ctx = createContext<AnnotateCtx>({
   toggle: () => {},
   close: () => {},
   commentsFor: () => [],
+  diffFor: () => null,
   add: () => {},
   labelFor: (s) => s,
 });
@@ -42,27 +48,39 @@ export function Annotatable({
 }) {
   const c = useAnnotate();
   const ref = useRef<HTMLDivElement>(null);
-  if (!statementId || !c.mode) return <>{children}</>;
+  const diff = statementId ? c.diffFor(statementId) : null;
+  // Wrap when commenting is on, or to flag a part the latest render changed —
+  // otherwise stay a transparent fragment so normal viewing is untouched.
+  if (!statementId || (!c.mode && !diff)) return <>{children}</>;
 
-  const count = c.commentsFor(statementId).length;
+  const count = c.commentsFor(statementId).filter((f) => f.author === "user").length;
   const isActive = c.active?.sid === statementId;
+  const ring = isActive
+    ? "ring-2 ring-indigo-400"
+    : count
+      ? "ring-1 ring-amber-300/70 bg-amber-50/50 dark:bg-amber-400/[0.06] dark:ring-amber-400/25"
+      : diff
+        ? "ring-1 ring-emerald-300/70 bg-emerald-50/40 dark:bg-emerald-400/[0.06] dark:ring-emerald-400/25"
+        : "hover:bg-black/[0.03] dark:hover:bg-white/[0.05]";
 
   return (
     <div
       ref={ref}
-      className={`lumen-part group/annot relative cursor-pointer rounded-lg transition-colors ${
-        isActive
-          ? "ring-2 ring-indigo-400"
-          : count
-            ? "bg-amber-50/50 ring-1 ring-amber-300/70 dark:bg-amber-400/[0.06] dark:ring-amber-400/25"
-            : "hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
-      }`}
+      className={`lumen-part group/annot relative cursor-pointer rounded-lg transition-colors ${ring}`}
       onClick={(e) => {
         e.stopPropagation();
         if (ref.current) c.toggle(statementId, ref.current);
       }}
     >
       {children}
+      {diff && !count && (
+        <span
+          className="pointer-events-none absolute -left-2 -top-2.5 z-10 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm"
+          title={diff.before == null ? "Added in this render" : "Updated in this render"}
+        >
+          {diff.before == null ? "✨ new" : "✨ updated"}
+        </span>
+      )}
       <button
         type="button"
         title={count ? `${count} comment(s)` : "Comment"}
@@ -109,6 +127,27 @@ function fmtTime(ts: number) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+/** Shows what the latest render changed for this part — before struck, after added. */
+function DiffCard({ diff }: { diff: PartDiff }) {
+  return (
+    <div className="rounded-lg border border-emerald-300/60 bg-emerald-50/60 p-2 dark:border-emerald-400/25 dark:bg-emerald-400/[0.06]">
+      <p className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+        ✨ {diff.before == null ? "Added" : "Updated"} in render #{diff.seq}
+      </p>
+      <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed">
+        {diff.before != null && (
+          <div className="rounded bg-rose-500/10 px-1.5 text-rose-700 line-through decoration-rose-400/60 dark:text-rose-300">
+            − {diff.before}
+          </div>
+        )}
+        <div className="rounded bg-emerald-500/10 px-1.5 text-emerald-800 dark:text-emerald-200">
+          + {diff.after}
+        </div>
+      </pre>
+    </div>
+  );
 }
 
 export function CommentPopover() {
@@ -158,6 +197,7 @@ export function CommentPopover() {
 
   if (!sid || !pos) return null;
   const comments = c.commentsFor(sid);
+  const diff = c.diffFor(sid);
   const submit = () => {
     if (!text.trim()) return;
     c.add(sid, text.trim());
@@ -183,23 +223,43 @@ export function CommentPopover() {
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        {diff && <DiffCard diff={diff} />}
         {comments.length ? (
-          comments.map((cm) => (
-            <div key={cm.id} className="flex gap-2">
-              <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-                🧑
-              </span>
-              <div>
-                <p className="text-sm text-slate-700 dark:text-slate-200">
-                  {cm.text}
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  {fmtTime(cm.ts)}
-                </p>
+          comments.map((cm) => {
+            const agent = cm.author === "agent";
+            return (
+              <div
+                key={cm.id}
+                className={`flex gap-2 ${agent ? "flex-row-reverse" : ""}`}
+              >
+                <span
+                  className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${
+                    agent
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-200"
+                  }`}
+                >
+                  {agent ? "🤖" : "🧑"}
+                </span>
+                <div className={agent ? "text-right" : ""}>
+                  <p
+                    className={`whitespace-pre-wrap rounded-2xl px-3 py-1.5 text-sm ${
+                      agent
+                        ? "bg-indigo-50 text-slate-800 dark:bg-indigo-500/15 dark:text-slate-100"
+                        : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    }`}
+                  >
+                    {cm.text}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    {agent ? "agent · " : ""}
+                    {fmtTime(cm.ts)}
+                  </p>
+                </div>
               </div>
-            </div>
-          ))
-        ) : (
+            );
+          })
+        ) : diff ? null : (
           <p className="text-sm text-slate-400">
             No comments yet. Start the thread below.
           </p>

@@ -88,7 +88,9 @@ export async function runMcp(opts: { host?: string } = {}) {
           "They can ask an overall question about the view, or leave a comment on a " +
           "specific part (identified by its statement id). Call this after render_ui " +
           "when you want to act on the user's response — it blocks until they reply " +
-          "or the timeout elapses. Returns immediately if messages are already pending.",
+          "or the timeout elapses. Returns immediately if messages are already pending. " +
+          "Each message includes a `message_id`; pass it to reply_feedback to answer " +
+          "the human in the same thread (the comment popover / Ask log in the browser).",
         inputSchema: {
           type: "object",
           properties: {
@@ -98,6 +100,39 @@ export async function runMcp(opts: { host?: string } = {}) {
                 "How long to wait for a reply before returning empty (default 300, max 3600).",
             },
           },
+        },
+      },
+      {
+        name: "reply_feedback",
+        description:
+          "Reply to the human in the browser, in words, without re-rendering. Use this " +
+          "to answer an overall question or respond to a comment — your reply appears as " +
+          "an agent turn (🤖) in the same thread: the comment's popover for a comment, or " +
+          "the Ask conversation log for an overall question. Pass the `message_id` you got " +
+          "from await_feedback as `reply_to` so it threads under the right message. When " +
+          "you ALSO change the view via render_ui, the browser automatically shows the " +
+          "before→after diff of each changed part — so reply with the reasoning, not the raw diff.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            text: {
+              type: "string",
+              description: "Your reply to the human, in natural language.",
+            },
+            reply_to: {
+              type: "string",
+              description:
+                "The `message_id` from await_feedback this answers. Threads the reply under " +
+                "that message; for a comment it also inherits the part it targets.",
+            },
+            statement_id: {
+              type: "string",
+              description:
+                "Optional: thread the reply under a specific part by its statement id " +
+                "(alternative to reply_to when answering a comment on a part).",
+            },
+          },
+          required: ["text"],
         },
       },
     ],
@@ -133,14 +168,63 @@ export async function runMcp(opts: { host?: string } = {}) {
         const where =
           f.kind === "comment" && f.label
             ? ` (comment on part "${f.statementId}" — ${f.label})`
-            : " (overall question)";
-        return `- ${f.text}${where}`;
+            : f.kind === "comment" && f.statementId
+              ? ` (comment on part "${f.statementId}")`
+              : " (overall question)";
+        // Surface explicit threading: if this follows up on one of the agent's
+        // own replies, quote what it is answering so the agent keeps context.
+        const parent = f.replyTo ? app.getFeedback(f.replyTo) : undefined;
+        const follow =
+          parent && parent.author === "agent"
+            ? `\n    ↪ following up on your reply: "${parent.text}"`
+            : "";
+        return `- [${f.id}] ${f.text}${where}${follow}`;
       });
       return {
         content: [
           {
             type: "text",
-            text: `The user sent ${items.length} message(s):\n${lines.join("\n")}`,
+            text:
+              `The user sent ${items.length} message(s):\n${lines.join("\n")}\n\n` +
+              "Reply in words with reply_feedback (pass the [message_id] as reply_to), " +
+              "and/or update the view with render_ui — changed parts show a before→after diff automatically.",
+          },
+        ],
+      };
+    }
+
+    if (name === "reply_feedback") {
+      const text = String((args as any)?.text ?? "").trim();
+      if (!text) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Error: `text` is empty." }],
+        };
+      }
+      const replyTo = (args as any)?.reply_to
+        ? String((args as any).reply_to)
+        : null;
+      const target = replyTo ? app.getFeedback(replyTo) : undefined;
+      const explicitSid = (args as any)?.statement_id
+        ? String((args as any).statement_id)
+        : null;
+      const statementId = explicitSid ?? target?.statementId ?? null;
+      const item = app.addReply({
+        kind: statementId ? "comment" : "question",
+        text,
+        statementId,
+        label: target?.label ?? null,
+        seq: target?.seq ?? app.current()?.seq ?? null,
+        replyTo,
+      });
+      const where = statementId
+        ? `the thread on part "${statementId}"`
+        : "the Ask conversation log";
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Replied (${item.id}) — your message appears in ${where} in the browser.`,
           },
         ],
       };

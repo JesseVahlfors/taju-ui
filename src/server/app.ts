@@ -11,27 +11,36 @@ export type RenderDoc = {
 
 export type FeedbackKind = "question" | "comment";
 
-/** A message the human sends back from the browser to the agent. */
+/** Who authored a message in the thread. */
+export type Author = "user" | "agent";
+
+/** A message in the human⇄agent thread — a user question/comment, or an agent reply. */
 export type FeedbackItem = {
   id: string;
+  /** "user" for browser messages, "agent" for replies posted back by the agent. */
+  author: Author;
   kind: FeedbackKind;
-  /** The user's text. */
+  /** The message text. */
   text: string;
   /** For "comment": the statement id of the part being commented on. */
   statementId: string | null;
   /** A human label for that part (e.g. "kpis · Grid"). */
   label: string | null;
-  /** The render (seq) the feedback refers to. */
+  /** The render (seq) the message refers to. */
   seq: number | null;
+  /** For agent replies: the id of the user message this answers. */
+  replyTo: string | null;
   ts: number;
 };
 
 export type FeedbackInput = {
   kind: FeedbackKind;
   text: string;
+  author?: Author;
   statementId?: string | null;
   label?: string | null;
   seq?: number | null;
+  replyTo?: string | null;
 };
 
 const DIST_DIR = fileURLToPath(new URL("../../dist", import.meta.url));
@@ -49,9 +58,13 @@ export interface LumenServer {
   current(): RenderDoc | null;
   /** Record feedback from the browser and notify any waiter. */
   addFeedback(input: FeedbackInput): FeedbackItem;
-  /** Resolve with feedback not yet handed to the agent, waiting up to timeoutMs. */
+  /** Post an agent reply into the thread (shown in the browser; not fed back to the agent). */
+  addReply(input: FeedbackInput): FeedbackItem;
+  /** Look up a recorded message by id (e.g. to thread a reply under it). */
+  getFeedback(id: string): FeedbackItem | undefined;
+  /** Resolve with user feedback not yet handed to the agent, waiting up to timeoutMs. */
   waitForFeedback(timeoutMs: number): Promise<FeedbackItem[]>;
-  /** Number of feedback items not yet consumed by the agent. */
+  /** Number of user feedback items not yet consumed by the agent. */
   pendingFeedback(): number;
   stop(): void;
 }
@@ -120,6 +133,30 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
           statementId: body.statementId ?? null,
           label: body.label ?? null,
           seq: body.seq ?? null,
+          replyTo: body.replyTo ?? null,
+        });
+        return json({ ok: true, id: item.id });
+      }
+      if (path === "/api/reply" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as FeedbackInput & {
+          replyTo?: string | null;
+        };
+        if (!body.text || typeof body.text !== "string" || !body.text.trim()) {
+          return json({ ok: false, error: "Missing 'text'" }, 400);
+        }
+        // A reply inherits its target part from the message it answers, unless
+        // an explicit statementId is given.
+        const target = body.replyTo
+          ? feedback.find((f) => f.id === body.replyTo)
+          : undefined;
+        const statementId = body.statementId ?? target?.statementId ?? null;
+        const item = addReply({
+          kind: statementId ? "comment" : "question",
+          text: body.text,
+          statementId,
+          label: body.label ?? target?.label ?? null,
+          seq: body.seq ?? target?.seq ?? null,
+          replyTo: body.replyTo ?? null,
         });
         return json({ ok: true, id: item.id });
       }
@@ -182,21 +219,26 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
     broadcast(null);
   }
 
+  // Only *user* messages are handed to the agent. Agent replies live in the same
+  // log (so the browser shows one thread) but are skipped here; advancing the
+  // cursor past them is fine since they never need re-delivery to the agent.
   function takePending(): FeedbackItem[] {
-    const pending = feedback.slice(consumed);
+    const pending = feedback.slice(consumed).filter((f) => f.author === "user");
     consumed = feedback.length;
     return pending;
   }
 
-  function addFeedback(input: FeedbackInput): FeedbackItem {
+  function record(input: FeedbackInput): FeedbackItem {
     fbCounter += 1;
     const item: FeedbackItem = {
       id: `f${Date.now()}-${fbCounter}`,
+      author: input.author ?? "user",
       kind: input.kind,
       text: input.text.trim(),
       statementId: input.statementId ?? null,
       label: input.label ?? null,
       seq: input.seq ?? current?.seq ?? null,
+      replyTo: input.replyTo ?? null,
       ts: Date.now(),
     };
     feedback.push(item);
@@ -205,11 +247,21 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
       if (consumed > 0) consumed -= 1;
     }
     server.publish("doc", JSON.stringify({ type: "feedback", item }));
+    return item;
+  }
+
+  function addFeedback(input: FeedbackInput): FeedbackItem {
+    const item = record({ ...input, author: "user" });
     if (waiters.length) {
       const batch = takePending();
       waiters.splice(0).forEach((w) => w(batch));
     }
     return item;
+  }
+
+  /** Agent-authored reply: recorded and broadcast, but never fed back to the agent. */
+  function addReply(input: FeedbackInput): FeedbackItem {
+    return record({ ...input, author: "agent" });
   }
 
   function waitForFeedback(timeoutMs: number): Promise<FeedbackItem[]> {
@@ -236,8 +288,11 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
     clear,
     current: () => current,
     addFeedback,
+    addReply,
+    getFeedback: (id: string) => feedback.find((f) => f.id === id),
     waitForFeedback,
-    pendingFeedback: () => feedback.length - consumed,
+    pendingFeedback: () =>
+      feedback.slice(consumed).filter((f) => f.author === "user").length,
     stop: () => server.stop(true),
   };
 }

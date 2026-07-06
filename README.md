@@ -63,19 +63,24 @@ Then just ask your agent to *"show me X with lumen"*. It will:
 2. call **`render_ui`** with an OpenUI Lang program,
 3. — and the UI appears at `http://localhost:4123` (opened automatically on the first render).
 
-Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`, `await_feedback`.
+Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`, `await_feedback`, `reply_feedback`.
 
-### Talking back to the agent
+### Talking back to the agent — both ways
 
 The rendered view has two inputs so the human can reply:
 
 1. **Ask** — a simple bar at the bottom for an **overall question** about the view.
 2. **Comment** — toggle **Comment** mode, then click any part of the view to open an **inline comment popover anchored to that block**, Notion-style: leave a comment, read the thread, and the part stays highlighted with a 💬 count. Each comment carries the part's statement id back to the agent.
 
-The agent receives these by calling **`await_feedback`** (long-polls until the user replies), which returns each message and, for comments, the exact part id it targets — so the agent can act on precise feedback and re-render. A typical loop:
+And the conversation goes **back** to the human, not just a re-render:
+
+- **The agent replies in words** — after `await_feedback` returns a message (with its `message_id`), the agent calls **`reply_feedback`** to answer. Comment replies appear as an agent turn (🤖) in that part's popover thread; answers to an overall question appear in the **Ask conversation log** above the bar. A part's thread persists across re-renders, so a comment and its reply stay together.
+- **Changes quote their diff** — every `render_ui` is diffed against the previous render per part. Changed parts get an **✨ updated** marker on the canvas, and their popover shows the exact **before → after** source — so the human sees precisely what their comment changed, no manual diffing.
+
+The agent receives feedback via **`await_feedback`** (long-polls until the user replies); each message includes a `message_id` and, for comments, the exact part id it targets. A typical loop:
 
 ```
-render_ui  →  (user asks / comments)  →  await_feedback  →  render_ui  →  …
+render_ui  →  (user asks / comments)  →  await_feedback  →  reply_feedback and/or render_ui  →  …
 ```
 
 ---

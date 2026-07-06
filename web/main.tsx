@@ -103,6 +103,19 @@ function parsePartLabels(ui: string): Record<string, string> {
   return map;
 }
 
+// One statement per line: `id = <source>`. Maps each part id to its RHS source,
+// so two renders can be diffed statement-by-statement.
+function parseStatements(ui: string): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const line of (ui ?? "").split("\n")) {
+    const m = /^\s*(\w+)\s*=\s*(.+?)\s*$/.exec(line);
+    if (m && !(m[1] in map)) map[m[1]] = m[2];
+  }
+  return map;
+}
+
+export type PartDiff = { before: string | null; after: string; seq: number };
+
 function postFeedback(body: Partial<Feedback> & { kind: string; text: string }) {
   return fetch("/api/feedback", {
     method: "POST",
@@ -139,8 +152,81 @@ function EmptyState() {
   );
 }
 
+/** Conversation log for overall questions and the agent's answers. */
+function Conversation({
+  items,
+  onReply,
+}: {
+  items: Feedback[];
+  onReply: (m: Feedback) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.scrollTo({ top: ref.current.scrollHeight });
+  }, [items.length]);
+  if (!items.length) return null;
+  return (
+    <div
+      ref={ref}
+      className="max-h-44 overflow-y-auto border-t border-black/10 bg-white/60 px-4 py-3 dark:border-white/10 dark:bg-slate-900/40"
+    >
+      <div className="mx-auto flex max-w-3xl flex-col gap-2.5">
+        {items.map((m) => {
+          const agent = m.author === "agent";
+          return (
+            <div
+              key={m.id}
+              className={`group/msg flex gap-2 ${agent ? "flex-row-reverse text-right" : ""}`}
+            >
+              <span
+                className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs ${
+                  agent
+                    ? "bg-indigo-600 text-white"
+                    : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-200"
+                }`}
+              >
+                {agent ? "🤖" : "🧑"}
+              </span>
+              <div
+                className={`max-w-[80%] rounded-2xl px-3 py-1.5 text-sm ${
+                  agent
+                    ? "bg-indigo-50 text-slate-800 dark:bg-indigo-500/15 dark:text-slate-100"
+                    : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                }`}
+              >
+                <p className="whitespace-pre-wrap">{m.text}</p>
+                <div
+                  className={`mt-0.5 flex items-center gap-2 ${agent ? "justify-end" : ""}`}
+                >
+                  <span className="text-[11px] text-slate-400">{fmtTime(m.ts)}</span>
+                  {agent && (
+                    <button
+                      onClick={() => onReply(m)}
+                      className="text-[11px] font-medium text-indigo-500 opacity-0 transition-opacity hover:underline group-hover/msg:opacity-100"
+                    >
+                      ↩ Reply
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** The always-visible overall-question bar (form #1). */
-function QuestionBar({ onAsk }: { onAsk: (text: string) => void }) {
+function QuestionBar({
+  onAsk,
+  replyTo,
+  onClearReply,
+}: {
+  onAsk: (text: string) => void;
+  replyTo: Feedback | null;
+  onClearReply: () => void;
+}) {
   const [q, setQ] = useState("");
   const ask = () => {
     if (!q.trim()) return;
@@ -148,21 +234,38 @@ function QuestionBar({ onAsk }: { onAsk: (text: string) => void }) {
     setQ("");
   };
   return (
-    <div className="flex items-center gap-2 border-t border-black/10 bg-white/80 px-4 py-3 backdrop-blur dark:border-white/10 dark:bg-slate-900/80">
-      <input
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && ask()}
-        placeholder="Ask your agent about this view…"
-        className="flex-1 rounded-full border border-black/10 bg-white px-4 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
-      />
-      <button
-        onClick={ask}
-        disabled={!q.trim()}
-        className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
-      >
-        Ask
-      </button>
+    <div className="border-t border-black/10 bg-white/80 backdrop-blur dark:border-white/10 dark:bg-slate-900/80">
+      {replyTo && (
+        <div className="flex items-center gap-2 border-b border-black/5 px-4 py-1.5 text-xs text-slate-500 dark:border-white/5 dark:text-slate-400">
+          <span className="text-indigo-500">↩ Replying to agent:</span>
+          <span className="min-w-0 flex-1 truncate italic">“{replyTo.text}”</span>
+          <button
+            onClick={onClearReply}
+            className="rounded px-1 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10"
+            title="Cancel reply"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+      <div className="flex items-center gap-2 px-4 py-3">
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && ask()}
+          placeholder={
+            replyTo ? "Reply to the agent…" : "Ask your agent about this view…"
+          }
+          className="flex-1 rounded-full border border-black/10 bg-white px-4 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <button
+          onClick={ask}
+          disabled={!q.trim()}
+          className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+        >
+          {replyTo ? "Reply" : "Ask"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -177,6 +280,7 @@ function App() {
     null,
   );
   const [flash, setFlash] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<Feedback | null>(null);
 
   const shown = useMemo(() => {
     if (viewingSeq == null) return current;
@@ -189,10 +293,50 @@ function App() {
   useEffect(() => setActive(null), [mode, shown?.seq]);
 
   const labels = useMemo(() => parsePartLabels(shown?.ui ?? ""), [shown?.ui]);
-  const comments = useMemo(
-    () => feedback.filter((f) => f.kind === "comment" && f.seq === shown?.seq),
-    [feedback, shown?.seq],
+  // Comment threads are keyed by part id, not render seq — an annotation on a
+  // part persists across re-renders (Notion-style), so a user comment and the
+  // agent's reply (posted against a later render) stay in the same thread.
+  const questions = useMemo(
+    () =>
+      feedback
+        .filter((f) => f.kind === "question")
+        .sort((a, b) => a.ts - b.ts),
+    [feedback],
   );
+  const userCommentCount = useMemo(
+    () =>
+      feedback.filter(
+        (f) =>
+          f.kind === "comment" &&
+          f.author === "user" &&
+          f.statementId != null &&
+          f.statementId in labels,
+      ).length,
+    [feedback, labels],
+  );
+
+  // The render immediately preceding the one on screen — the diff baseline.
+  const prevDoc = useMemo(() => {
+    if (!shown) return null;
+    let best: RenderDoc | null = null;
+    for (const d of history) {
+      if (d.seq < shown.seq && (!best || d.seq > best.seq)) best = d;
+    }
+    return best;
+  }, [history, shown?.seq]);
+
+  // Per-part source diff of the shown render vs. its predecessor.
+  const diffMap = useMemo(() => {
+    const out: Record<string, PartDiff> = {};
+    if (!shown || !prevDoc) return out;
+    const cur = parseStatements(shown.ui);
+    const prev = parseStatements(prevDoc.ui);
+    for (const [id, src] of Object.entries(cur)) {
+      const before = id in prev ? prev[id] : null;
+      if (before !== src) out[id] = { before, after: src, seq: shown.seq };
+    }
+    return out;
+  }, [shown?.ui, prevDoc?.ui, shown?.seq]);
 
   const toggle = useCallback(
     (sid: string, el: HTMLElement) =>
@@ -201,20 +345,36 @@ function App() {
   );
   const close = useCallback(() => setActive(null), []);
   const commentsFor = useCallback(
-    (sid: string) => comments.filter((c) => c.statementId === sid),
-    [comments],
+    (sid: string) =>
+      feedback
+        .filter((f) => f.kind === "comment" && f.statementId === sid)
+        .sort((a, b) => a.ts - b.ts),
+    [feedback],
   );
+  const diffFor = useCallback((sid: string) => diffMap[sid] ?? null, [diffMap]);
   const labelFor = useCallback((sid: string) => labels[sid] ?? sid, [labels]);
   const addComment = useCallback(
-    (sid: string, text: string) =>
-      postFeedback({
+    (sid: string, text: string) => {
+      // Thread an explicit reply onto the agent's latest turn in this part's
+      // thread, so the agent sees the follow-up as answering its own reply.
+      const lastAgent = [...feedback]
+        .reverse()
+        .find(
+          (f) =>
+            f.kind === "comment" &&
+            f.statementId === sid &&
+            f.author === "agent",
+        );
+      return postFeedback({
         kind: "comment",
         text,
         statementId: sid,
         label: labels[sid] ?? sid,
         seq: shown?.seq ?? null,
-      }),
-    [labels, shown?.seq],
+        replyTo: lastAgent?.id ?? null,
+      });
+    },
+    [feedback, labels, shown?.seq],
   );
 
   const ctx: AnnotateCtx = {
@@ -223,6 +383,7 @@ function App() {
     toggle,
     close,
     commentsFor,
+    diffFor,
     add: addComment,
     labelFor,
   };
@@ -233,8 +394,14 @@ function App() {
   };
   const clear = () => fetch("/api/clear", { method: "POST" }).catch(() => {});
   const askQuestion = (text: string) => {
-    postFeedback({ kind: "question", text, seq: shown?.seq ?? null });
-    showFlash("Question sent to your agent");
+    postFeedback({
+      kind: "question",
+      text,
+      seq: shown?.seq ?? null,
+      replyTo: replyTo?.id ?? null,
+    });
+    showFlash(replyTo ? "Reply sent to your agent" : "Question sent to your agent");
+    setReplyTo(null);
   };
 
   return (
@@ -283,7 +450,7 @@ function App() {
                   : "bg-black/5 text-slate-600 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200"
               }`}
             >
-              💬 Comment{comments.length ? ` (${comments.length})` : ""}
+              💬 Comment{userCommentCount ? ` (${userCommentCount})` : ""}
             </button>
           )}
           {shown && (
@@ -375,7 +542,16 @@ function App() {
                 )}
               </div>
             </main>
-            {shown && <QuestionBar onAsk={askQuestion} />}
+            {shown && (
+              <Conversation items={questions} onReply={(m) => setReplyTo(m)} />
+            )}
+            {shown && (
+              <QuestionBar
+                onAsk={askQuestion}
+                replyTo={replyTo}
+                onClearReply={() => setReplyTo(null)}
+              />
+            )}
           </div>
         </div>
 

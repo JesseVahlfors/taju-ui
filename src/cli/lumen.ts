@@ -11,6 +11,7 @@ Usage:
   lumen render <file|-> [--title <t>]    Send an OpenUI Lang doc to a running server ('-' = stdin)
   lumen clear                            Clear the current view
   lumen feedback [--wait <secs>]         Drain pending user questions/comments ('--wait' long-polls)
+  lumen reply <text> [--to <id>] [--on <part>]   Reply to the human (threads under a comment/question)
   lumen prompt                           Print the OpenUI Lang guide + component catalog
   lumen help                             Show this help
 
@@ -112,8 +113,37 @@ async function main() {
           for (const f of items) {
             const where =
               f.kind === "comment" ? ` [on ${f.statementId ?? "?"}]` : " [question]";
-            console.log(`${where} ${f.text}`);
+            console.log(`${f.id}${where} ${f.text}`);
           }
+        }
+      } catch {
+        console.error("[lumen] could not reach the server.");
+        process.exit(1);
+      }
+      break;
+    }
+
+    case "reply": {
+      const text = args.find((a) => !a.startsWith("--"));
+      if (!text) {
+        console.error("Usage: lumen reply <text> [--to <message-id>] [--on <part-id>]");
+        process.exit(1);
+      }
+      try {
+        const res = await fetch(`${baseUrl(args)}/api/reply`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            text,
+            replyTo: flag(args, "--to") ?? null,
+            statementId: flag(args, "--on") ?? null,
+          }),
+        });
+        const data: any = await res.json();
+        if (data.ok) console.error(`[lumen] replied (${data.id})`);
+        else {
+          console.error(`[lumen] error: ${data.error}`);
+          process.exit(1);
         }
       } catch {
         console.error("[lumen] could not reach the server.");
