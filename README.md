@@ -70,7 +70,7 @@ Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`, `await_feedback`.
 The rendered view has two inputs so the human can reply:
 
 1. **Ask** — a simple bar at the bottom for an **overall question** about the view.
-2. **Comment** — open the **Comments** panel, then click any part of the view (or pick it from the dropdown) to leave a **comment on that specific part**. Parts show a 💬 badge with their comment count.
+2. **Comment** — toggle **Comment** mode, then click any part of the view to open an **inline comment popover anchored to that block**, Notion-style: leave a comment, read the thread, and the part stays highlighted with a 💬 count. Each comment carries the part's statement id back to the agent.
 
 The agent receives these by calling **`await_feedback`** (long-polls until the user replies), which returns each message and, for comments, the exact part id it targets — so the agent can act on precise feedback and re-render. A typical loop:
 

@@ -1,20 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Renderer } from "@openuidev/react-lang";
 import { webLibrary } from "./webLibrary";
-import { AnnotateProvider } from "./annotate";
+import { AnnotateProvider, CommentPopover, type AnnotateCtx } from "./annotate";
+import type { Feedback } from "./types";
 import "./styles.css";
 
 type RenderDoc = { seq: number; ui: string; title: string | null; ts: number };
-type Feedback = {
-  id: string;
-  kind: "question" | "comment";
-  text: string;
-  statementId: string | null;
-  label: string | null;
-  seq: number | null;
-  ts: number;
-};
 
 /* --------------------------------------------------------------- theming */
 
@@ -102,17 +94,13 @@ function fmtTime(ts: number) {
 
 // Derive the commentable "parts" of a view from its OpenUI Lang source: every
 // `id = Component(...)` statement becomes a labelled part.
-function parseParts(ui: string): { sid: string; label: string }[] {
-  const out: { sid: string; label: string }[] = [];
-  const seen = new Set<string>();
+function parsePartLabels(ui: string): Record<string, string> {
+  const map: Record<string, string> = {};
   for (const line of (ui ?? "").split("\n")) {
     const m = /^\s*(\w+)\s*=\s*([A-Z]\w*)\s*\(/.exec(line);
-    if (m && !seen.has(m[1])) {
-      seen.add(m[1]);
-      out.push({ sid: m[1], label: `${m[1]} · ${m[2]}` });
-    }
+    if (m && !map[m[1]]) map[m[1]] = `${m[1]} · ${m[2]}`;
   }
-  return out;
+  return map;
 }
 
 function postFeedback(body: Partial<Feedback> & { kind: string; text: string }) {
@@ -151,118 +139,6 @@ function EmptyState() {
   );
 }
 
-/** The right-hand comment composer + threads (form #2 — comment on a part). */
-function CommentsPanel({
-  parts,
-  comments,
-  selected,
-  setSelected,
-  onClose,
-  onSubmit,
-}: {
-  parts: { sid: string; label: string }[];
-  comments: Feedback[];
-  selected: string | null;
-  setSelected: (s: string | null) => void;
-  onClose: () => void;
-  onSubmit: (sid: string, label: string, text: string) => void;
-}) {
-  const [text, setText] = useState("");
-  const selectedLabel =
-    parts.find((p) => p.sid === selected)?.label ?? selected ?? "";
-  const thread = comments.filter((c) => c.statementId === selected);
-
-  const submit = () => {
-    if (!selected || !text.trim()) return;
-    onSubmit(selected, selectedLabel, text.trim());
-    setText("");
-  };
-
-  return (
-    <aside className="flex w-80 shrink-0 flex-col border-l border-black/10 bg-white dark:border-white/10 dark:bg-slate-900">
-      <div className="flex items-center justify-between border-b border-black/10 px-4 py-3 dark:border-white/10">
-        <span className="font-semibold text-slate-800 dark:text-slate-100">
-          💬 Comments
-        </span>
-        <button
-          onClick={onClose}
-          className="rounded-md px-2 py-0.5 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10"
-        >
-          ✕
-        </button>
-      </div>
-
-      <div className="border-b border-black/10 p-4 dark:border-white/10">
-        <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-400">
-          Part
-        </label>
-        <select
-          value={selected ?? ""}
-          onChange={(e) => setSelected(e.target.value || null)}
-          className="w-full rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-sm text-slate-800 dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
-        >
-          <option value="">Click a part in the view, or choose…</option>
-          {parts.map((p) => (
-            <option key={p.sid} value={p.sid}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") submit();
-          }}
-          placeholder={
-            selected
-              ? "Leave a comment on this part… (⌘/Ctrl+Enter)"
-              : "Select a part first"
-          }
-          disabled={!selected}
-          rows={3}
-          className="mt-2 w-full resize-y rounded-lg border border-black/10 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none disabled:opacity-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
-        />
-        <button
-          onClick={submit}
-          disabled={!selected || !text.trim()}
-          className="mt-2 w-full rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
-        >
-          Add comment
-        </button>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {selected ? (
-          thread.length ? (
-            <div className="space-y-3">
-              {thread.map((c) => (
-                <div
-                  key={c.id}
-                  className="rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/60"
-                >
-                  <p className="text-slate-700 dark:text-slate-200">{c.text}</p>
-                  <p className="mt-1 text-xs text-slate-400">{fmtTime(c.ts)}</p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-slate-400">
-              No comments on{" "}
-              <span className="font-medium">{selectedLabel}</span> yet.
-            </p>
-          )
-        ) : (
-          <p className="text-sm text-slate-400">
-            Hover a part of the view and click the 💬 badge, or pick one above.
-          </p>
-        )}
-      </div>
-    </aside>
-  );
-}
-
 /** The always-visible overall-question bar (form #1). */
 function QuestionBar({ onAsk }: { onAsk: (text: string) => void }) {
   const [q, setQ] = useState("");
@@ -296,8 +172,10 @@ function App() {
   const { current, history, feedback, connected } = useLumenSocket();
   const [viewingSeq, setViewingSeq] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [mode, setMode] = useState(false);
+  const [active, setActive] = useState<{ sid: string; el: HTMLElement } | null>(
+    null,
+  );
   const [flash, setFlash] = useState<string | null>(null);
 
   const shown = useMemo(() => {
@@ -307,46 +185,56 @@ function App() {
 
   const isLive = viewingSeq == null || viewingSeq === current?.seq;
 
-  // Reset selection when the shown document changes.
-  useEffect(() => setSelected(null), [shown?.seq]);
+  // Leaving comment mode or switching docs closes any open popover.
+  useEffect(() => setActive(null), [mode, shown?.seq]);
 
-  const parts = useMemo(() => parseParts(shown?.ui ?? ""), [shown?.ui]);
-
-  // Comments belonging to the currently shown render.
+  const labels = useMemo(() => parsePartLabels(shown?.ui ?? ""), [shown?.ui]);
   const comments = useMemo(
     () => feedback.filter((f) => f.kind === "comment" && f.seq === shown?.seq),
     [feedback, shown?.seq],
   );
-  const counts = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const f of comments) if (f.statementId) c[f.statementId] = (c[f.statementId] ?? 0) + 1;
-    return c;
-  }, [comments]);
+
+  const toggle = useCallback(
+    (sid: string, el: HTMLElement) =>
+      setActive((prev) => (prev?.sid === sid ? null : { sid, el })),
+    [],
+  );
+  const close = useCallback(() => setActive(null), []);
+  const commentsFor = useCallback(
+    (sid: string) => comments.filter((c) => c.statementId === sid),
+    [comments],
+  );
+  const labelFor = useCallback((sid: string) => labels[sid] ?? sid, [labels]);
+  const addComment = useCallback(
+    (sid: string, text: string) =>
+      postFeedback({
+        kind: "comment",
+        text,
+        statementId: sid,
+        label: labels[sid] ?? sid,
+        seq: shown?.seq ?? null,
+      }),
+    [labels, shown?.seq],
+  );
+
+  const ctx: AnnotateCtx = {
+    mode,
+    active,
+    toggle,
+    close,
+    commentsFor,
+    add: addComment,
+    labelFor,
+  };
 
   const showFlash = (m: string) => {
     setFlash(m);
     setTimeout(() => setFlash(null), 2200);
   };
-
   const clear = () => fetch("/api/clear", { method: "POST" }).catch(() => {});
-
   const askQuestion = (text: string) => {
     postFeedback({ kind: "question", text, seq: shown?.seq ?? null });
     showFlash("Question sent to your agent");
-  };
-  const addComment = (sid: string, label: string, text: string) => {
-    postFeedback({
-      kind: "comment",
-      text,
-      statementId: sid,
-      label,
-      seq: shown?.seq ?? null,
-    });
-  };
-
-  const selectPart = (sid: string) => {
-    setPanelOpen(true);
-    setSelected(sid);
   };
 
   return (
@@ -387,14 +275,15 @@ function App() {
           </span>
           {shown && (
             <button
-              onClick={() => setPanelOpen((o) => !o)}
+              onClick={() => setMode((m) => !m)}
+              title="Toggle comment mode — then click any part of the view to comment"
               className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                panelOpen
+                mode
                   ? "bg-indigo-600 text-white"
                   : "bg-black/5 text-slate-600 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200"
               }`}
             >
-              💬 Comments{comments.length ? ` (${comments.length})` : ""}
+              💬 Comment{comments.length ? ` (${comments.length})` : ""}
             </button>
           )}
           {shown && (
@@ -415,50 +304,56 @@ function App() {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
-        {/* history sidebar */}
-        {history.length > 0 && (
-          <aside className="hidden w-56 shrink-0 overflow-y-auto border-r border-black/10 bg-white/40 p-2 md:block dark:border-white/10 dark:bg-slate-900/40">
-            <p className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
-              History
-            </p>
-            {history.map((d) => {
-              const activeItem = d.seq === (shown?.seq ?? -1);
-              return (
-                <button
-                  key={d.seq}
-                  onClick={() => setViewingSeq(d.seq)}
-                  className={`flex w-full flex-col items-start rounded-lg px-2.5 py-2 text-left transition-colors ${
-                    activeItem
-                      ? "bg-indigo-100 dark:bg-indigo-500/20"
-                      : "hover:bg-black/5 dark:hover:bg-white/5"
-                  }`}
-                >
-                  <span className="truncate text-sm font-medium text-slate-700 dark:text-slate-200">
-                    {d.title || `Render #${d.seq}`}
-                  </span>
-                  <span className="text-xs text-slate-400">{fmtTime(d.ts)}</span>
-                </button>
-              );
-            })}
-          </aside>
-        )}
-
-        {/* canvas + question bar */}
-        <div className="flex min-w-0 flex-1 flex-col">
-          {errors.length > 0 && shown && (
-            <div className="border-b border-amber-300/50 bg-amber-50 px-6 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
-              {errors.length} rendering issue{errors.length > 1 ? "s" : ""}:{" "}
-              {errors.slice(0, 3).join("; ")}
-              {errors.length > 3 ? "…" : ""}
-            </div>
+      <AnnotateProvider value={ctx}>
+        <div className="flex min-h-0 flex-1">
+          {/* history sidebar */}
+          {history.length > 0 && (
+            <aside className="hidden w-56 shrink-0 overflow-y-auto border-r border-black/10 bg-white/40 p-2 md:block dark:border-white/10 dark:bg-slate-900/40">
+              <p className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                History
+              </p>
+              {history.map((d) => {
+                const activeItem = d.seq === (shown?.seq ?? -1);
+                return (
+                  <button
+                    key={d.seq}
+                    onClick={() => setViewingSeq(d.seq)}
+                    className={`flex w-full flex-col items-start rounded-lg px-2.5 py-2 text-left transition-colors ${
+                      activeItem
+                        ? "bg-indigo-100 dark:bg-indigo-500/20"
+                        : "hover:bg-black/5 dark:hover:bg-white/5"
+                    }`}
+                  >
+                    <span className="truncate text-sm font-medium text-slate-700 dark:text-slate-200">
+                      {d.title || `Render #${d.seq}`}
+                    </span>
+                    <span className="text-xs text-slate-400">
+                      {fmtTime(d.ts)}
+                    </span>
+                  </button>
+                );
+              })}
+            </aside>
           )}
-          <main className="min-h-0 flex-1 overflow-y-auto">
-            <div className="@container mx-auto min-h-full w-full max-w-5xl p-6 md:p-10">
-              {shown ? (
-                <AnnotateProvider
-                  value={{ mode: panelOpen, selected, select: selectPart, counts }}
-                >
+
+          {/* canvas + question bar */}
+          <div className="flex min-w-0 flex-1 flex-col">
+            {mode && shown && (
+              <div className="border-b border-indigo-200/60 bg-indigo-50/70 px-6 py-1.5 text-xs text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
+                Comment mode — hover a part and click the 💬, or click the part
+                itself. Press <kbd>Esc</kbd> to close.
+              </div>
+            )}
+            {errors.length > 0 && shown && (
+              <div className="border-b border-amber-300/50 bg-amber-50 px-6 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+                {errors.length} rendering issue{errors.length > 1 ? "s" : ""}:{" "}
+                {errors.slice(0, 3).join("; ")}
+                {errors.length > 3 ? "…" : ""}
+              </div>
+            )}
+            <main className="min-h-0 flex-1 overflow-y-auto">
+              <div className="@container mx-auto min-h-full w-full max-w-5xl p-6 md:p-10">
+                {shown ? (
                   <Renderer
                     key={shown.seq}
                     response={shown.ui}
@@ -475,31 +370,21 @@ function App() {
                       )
                     }
                   />
-                </AnnotateProvider>
-              ) : (
-                <EmptyState />
-              )}
-            </div>
-          </main>
-          {shown && <QuestionBar onAsk={askQuestion} />}
+                ) : (
+                  <EmptyState />
+                )}
+              </div>
+            </main>
+            {shown && <QuestionBar onAsk={askQuestion} />}
+          </div>
         </div>
 
-        {/* comments panel */}
-        {shown && panelOpen && (
-          <CommentsPanel
-            parts={parts}
-            comments={comments}
-            selected={selected}
-            setSelected={setSelected}
-            onClose={() => setPanelOpen(false)}
-            onSubmit={addComment}
-          />
-        )}
-      </div>
+        <CommentPopover />
+      </AnnotateProvider>
 
       {/* flash toast */}
       {flash && (
-        <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-white dark:text-slate-900">
+        <div className="pointer-events-none fixed bottom-20 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-white dark:text-slate-900">
           {flash}
         </div>
       )}

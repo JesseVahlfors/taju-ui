@@ -1,30 +1,37 @@
-import React, { createContext, useContext } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { Feedback } from "./types";
 
 export type AnnotateCtx = {
-  /** Comment mode on — parts become selectable (true while the Comments panel is open). */
+  /** Comment layer on — parts become selectable (toggled from the header). */
   mode: boolean;
-  /** Currently selected statement id. */
-  selected: string | null;
-  /** Select a part to comment on. */
-  select: (statementId: string) => void;
-  /** Comment count per statement id. */
-  counts: Record<string, number>;
+  /** The part whose comment popover is open, with its anchor element. */
+  active: { sid: string; el: HTMLElement } | null;
+  /** Open the popover for a part (toggles closed if it is already open). */
+  toggle: (sid: string, el: HTMLElement) => void;
+  close: () => void;
+  commentsFor: (sid: string) => Feedback[];
+  add: (sid: string, text: string) => void;
+  labelFor: (sid: string) => string;
 };
 
 const Ctx = createContext<AnnotateCtx>({
   mode: false,
-  selected: null,
-  select: () => {},
-  counts: {},
+  active: null,
+  toggle: () => {},
+  close: () => {},
+  commentsFor: () => [],
+  add: () => {},
+  labelFor: (s) => s,
 });
 
 export const AnnotateProvider = Ctx.Provider;
 export const useAnnotate = () => useContext(Ctx);
 
 /**
- * Wraps a rendered component so that, while in comment mode, the user can
- * click it to leave a comment. Outside comment mode it is a no-op fragment,
- * so normal viewing is completely unaffected.
+ * Wraps a rendered part so that, in comment mode, it can be clicked to open an
+ * anchored comment popover (Notion-style). Commented parts stay highlighted.
+ * Outside comment mode it is a no-op fragment, so normal viewing is untouched.
  */
 export function Annotatable({
   statementId,
@@ -33,36 +40,198 @@ export function Annotatable({
   statementId?: string;
   children?: React.ReactNode;
 }) {
-  const { mode, selected, select, counts } = useAnnotate();
-  if (!statementId || !mode) return <>{children}</>;
+  const c = useAnnotate();
+  const ref = useRef<HTMLDivElement>(null);
+  if (!statementId || !c.mode) return <>{children}</>;
 
-  const count = counts[statementId] ?? 0;
-  const isSelected = selected === statementId;
+  const count = c.commentsFor(statementId).length;
+  const isActive = c.active?.sid === statementId;
 
   return (
     <div
-      data-sid={statementId}
+      ref={ref}
+      className={`lumen-part group/annot relative cursor-pointer rounded-lg transition-colors ${
+        isActive
+          ? "ring-2 ring-indigo-400"
+          : count
+            ? "bg-amber-50/50 ring-1 ring-amber-300/70 dark:bg-amber-400/[0.06] dark:ring-amber-400/25"
+            : "hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
+      }`}
       onClick={(e) => {
         e.stopPropagation();
-        select(statementId);
+        if (ref.current) c.toggle(statementId, ref.current);
       }}
-      className={`group/annot relative cursor-pointer rounded-lg outline-offset-2 transition-all ${
-        isSelected
-          ? "outline outline-2 outline-indigo-500"
-          : "outline-dashed outline-1 outline-transparent hover:outline-indigo-400/70"
-      }`}
     >
       {children}
-      <span
-        className={`absolute -right-2 -top-2 z-10 flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs font-semibold shadow-sm transition-opacity ${
-          count > 0
+      <button
+        type="button"
+        title={count ? `${count} comment(s)` : "Comment"}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (ref.current) c.toggle(statementId, ref.current);
+        }}
+        className={`absolute -right-2.5 -top-2.5 z-10 flex h-6 items-center justify-center gap-0.5 rounded-full px-1.5 text-xs font-semibold shadow-sm transition-opacity ${
+          count
             ? "bg-indigo-600 text-white opacity-100"
-            : "bg-indigo-500 text-white opacity-0 group-hover/annot:opacity-100"
+            : "bg-white text-slate-500 opacity-0 ring-1 ring-black/10 group-hover/annot:opacity-100 dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
         }`}
-        title={count > 0 ? `${count} comment(s)` : "Comment on this part"}
       >
-        {count > 0 ? count : "💬"}
-      </span>
+        <span aria-hidden>💬</span>
+        {count > 0 && <span className="tabular-nums">{count}</span>}
+      </button>
     </div>
+  );
+}
+
+/** Anchored comment popover — rendered once at document.body via a portal. */
+function place(el: HTMLElement) {
+  const r = el.getBoundingClientRect();
+  const W = 320;
+  const M = 12;
+  const H = 260;
+  let left: number;
+  let top: number;
+  if (r.right + M + W <= window.innerWidth) {
+    left = r.right + M; // to the right of the part, like Notion's margin
+    top = r.top;
+  } else {
+    left = Math.min(Math.max(M, r.left), window.innerWidth - W - M);
+    top = r.bottom + 8; // fall back to below
+  }
+  top = Math.max(M, Math.min(top, window.innerHeight - H));
+  return { top, left, width: W };
+}
+
+function fmtTime(ts: number) {
+  return new Date(ts).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function CommentPopover() {
+  const c = useAnnotate();
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(
+    null,
+  );
+  const [text, setText] = useState("");
+  const sid = c.active?.sid ?? null;
+
+  // Reset the draft whenever a different part is opened.
+  useEffect(() => setText(""), [sid]);
+
+  // Track the anchor's position through scroll/resize.
+  useEffect(() => {
+    if (!c.active) {
+      setPos(null);
+      return;
+    }
+    const compute = () => setPos(place(c.active!.el));
+    compute();
+    window.addEventListener("scroll", compute, true);
+    window.addEventListener("resize", compute);
+    return () => {
+      window.removeEventListener("scroll", compute, true);
+      window.removeEventListener("resize", compute);
+    };
+  }, [c.active]);
+
+  // Close on Escape or a click outside the popover / any part.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") c.close();
+    };
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.(".lumen-popover") || t?.closest?.(".lumen-part")) return;
+      c.close();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onDown);
+    };
+  }, [c.close]);
+
+  if (!sid || !pos) return null;
+  const comments = c.commentsFor(sid);
+  const submit = () => {
+    if (!text.trim()) return;
+    c.add(sid, text.trim());
+    setText("");
+  };
+
+  return createPortal(
+    <div
+      className="lumen-popover fixed z-[60] flex max-h-[70vh] flex-col overflow-hidden rounded-xl border border-black/10 bg-white shadow-xl shadow-black/10 dark:border-white/10 dark:bg-slate-900"
+      style={{ top: pos.top, left: pos.left, width: pos.width }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center justify-between border-b border-black/5 px-3 py-2 dark:border-white/10">
+        <span className="truncate text-xs font-semibold uppercase tracking-wide text-slate-400">
+          {c.labelFor(sid)}
+        </span>
+        <button
+          onClick={c.close}
+          className="rounded px-1 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        {comments.length ? (
+          comments.map((cm) => (
+            <div key={cm.id} className="flex gap-2">
+              <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                🧑
+              </span>
+              <div>
+                <p className="text-sm text-slate-700 dark:text-slate-200">
+                  {cm.text}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  {fmtTime(cm.ts)}
+                </p>
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="text-sm text-slate-400">
+            No comments yet. Start the thread below.
+          </p>
+        )}
+      </div>
+
+      <div className="border-t border-black/5 p-2 dark:border-white/10">
+        <textarea
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          rows={2}
+          placeholder="Add a comment…  (Enter to send)"
+          className="w-full resize-none rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <div className="mt-1.5 flex justify-end">
+          <button
+            onClick={submit}
+            disabled={!text.trim()}
+            className="rounded-lg bg-indigo-600 px-3 py-1 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+          >
+            Comment
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
