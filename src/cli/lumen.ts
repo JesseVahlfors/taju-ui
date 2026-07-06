@@ -8,8 +8,10 @@ const HELP = `lumen — a live canvas for agent-described rich UI
 Usage:
   lumen serve [--port <n>] [--host <h>] [--no-open]   Start the web UI server (for CLI-driven rendering)
   lumen mcp   [--port <n>] [--host <h>]               Run as an MCP server over stdio (for coding agents)
-  lumen render <file|-> [--title <t>]    Send an OpenUI Lang doc to a running server ('-' = stdin)
-  lumen clear                            Clear the current view
+  lumen render <file|-> [--title <t>] [--canvas <id>]   Send an OpenUI Lang doc ('-' = stdin)
+  lumen canvases                         List open canvases (browser tabs)
+  lumen fork <from> [--to <id>] [--title <t>]   Branch a canvas into a new one
+  lumen clear [--canvas <id>]            Clear a canvas's view (default 'main')
   lumen feedback [--wait <secs>]         Drain pending user questions/comments ('--wait' long-polls)
   lumen reply <text> [--to <id>] [--on <part>]   Reply to the human (threads under a comment/question)
   lumen prompt                           Print the OpenUI Lang guide + component catalog
@@ -66,16 +68,19 @@ async function main() {
           ? await Bun.stdin.text()
           : await Bun.file(src).text();
       const title = flag(args, "--title") ?? null;
+      const canvas = flag(args, "--canvas") ?? null;
       const url = `${baseUrl(args)}/api/render`;
       try {
         const res = await fetch(url, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ui, title }),
+          body: JSON.stringify({ ui, title, canvas }),
         });
         const data: any = await res.json();
         if (data.ok) {
-          console.error(`[lumen] rendered (seq ${data.seq}) at ${data.url}`);
+          console.error(
+            `[lumen] rendered (seq ${data.seq}) on canvas "${data.canvas}" at ${data.url}`,
+          );
         } else {
           console.error(`[lumen] error: ${data.error}`);
           process.exit(1);
@@ -91,8 +96,59 @@ async function main() {
 
     case "clear": {
       try {
-        await fetch(`${baseUrl(args)}/api/clear`, { method: "POST" });
+        await fetch(`${baseUrl(args)}/api/clear`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ canvas: flag(args, "--canvas") ?? null }),
+        });
         console.error("[lumen] cleared");
+      } catch {
+        console.error("[lumen] could not reach the server.");
+        process.exit(1);
+      }
+      break;
+    }
+
+    case "canvases": {
+      try {
+        const res = await fetch(`${baseUrl(args)}/api/state`);
+        const data: any = await res.json();
+        const list = data.canvases ?? [];
+        if (!list.length) console.error("[lumen] no canvases yet");
+        for (const c of list) {
+          const from = c.forkedFrom ? ` ⑂${c.forkedFrom}` : "";
+          const cur = c.current ? `seq ${c.current.seq}` : "empty";
+          console.log(`${c.id}\t${c.title}${from}\t${cur}`);
+        }
+      } catch {
+        console.error("[lumen] could not reach the server.");
+        process.exit(1);
+      }
+      break;
+    }
+
+    case "fork": {
+      const from = args.find((a) => !a.startsWith("--"));
+      if (!from) {
+        console.error("Usage: lumen fork <from> [--to <id>] [--title <t>]");
+        process.exit(1);
+      }
+      try {
+        const res = await fetch(`${baseUrl(args)}/api/fork`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            from,
+            to: flag(args, "--to") ?? null,
+            title: flag(args, "--title") ?? null,
+          }),
+        });
+        const data: any = await res.json();
+        if (data.ok) console.error(`[lumen] forked "${from}" → "${data.canvas}"`);
+        else {
+          console.error(`[lumen] error: ${data.error}`);
+          process.exit(1);
+        }
       } catch {
         console.error("[lumen] could not reach the server.");
         process.exit(1);

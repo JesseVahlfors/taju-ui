@@ -9,6 +9,17 @@ export type RenderDoc = {
   ts: number;
 };
 
+/** A named, independent render stream — its own current view, history and threads. */
+export type Canvas = {
+  id: string;
+  title: string;
+  current: RenderDoc | null;
+  history: RenderDoc[];
+  /** The canvas this one was forked from, if any. */
+  forkedFrom: string | null;
+  createdAt: number;
+};
+
 export type FeedbackKind = "question" | "comment";
 
 /** Who authored a message in the thread. */
@@ -22,6 +33,8 @@ export type FeedbackItem = {
   kind: FeedbackKind;
   /** The message text. */
   text: string;
+  /** The canvas this message belongs to. */
+  canvasId: string;
   /** For "comment": the statement id of the part being commented on. */
   statementId: string | null;
   /** A human label for that part (e.g. "kpis · Grid"). */
@@ -37,6 +50,7 @@ export type FeedbackInput = {
   kind: FeedbackKind;
   text: string;
   author?: Author;
+  canvasId?: string | null;
   statementId?: string | null;
   label?: string | null;
   seq?: number | null;
@@ -45,6 +59,7 @@ export type FeedbackInput = {
 
 const DIST_DIR = fileURLToPath(new URL("../../dist", import.meta.url));
 const HISTORY_CAP = 50;
+export const DEFAULT_CANVAS = "main";
 
 // All logs go to stderr so stdout stays clean for the MCP stdio transport.
 export const logInfo = (...a: unknown[]) => console.error("[lumen]", ...a);
@@ -52,10 +67,21 @@ export const logInfo = (...a: unknown[]) => console.error("[lumen]", ...a);
 export interface LumenServer {
   url: string;
   port: number;
-  /** Push a new UI document to every connected browser. Returns the new doc. */
-  render(ui: string, title?: string | null): RenderDoc;
-  clear(): void;
-  current(): RenderDoc | null;
+  /** Render a UI onto a canvas (default: "main"), creating it if needed. */
+  render(ui: string, title?: string | null, canvasId?: string | null): {
+    doc: RenderDoc;
+    canvasId: string;
+  };
+  /** Fork a canvas into a new one seeded from its current view. */
+  fork(from: string, to?: string | null, title?: string | null): Canvas;
+  /** All canvases, in tab order (creation order). */
+  listCanvases(): Canvas[];
+  /** Remove a canvas and its view. Returns whether it existed. */
+  closeCanvas(id: string): boolean;
+  /** Empty a canvas's current view (history is kept). */
+  clear(canvasId?: string | null): void;
+  /** The current view of a canvas (default: "main"). */
+  current(canvasId?: string | null): RenderDoc | null;
   /** Record feedback from the browser and notify any waiter. */
   addFeedback(input: FeedbackInput): FeedbackItem;
   /** Post an agent reply into the thread (shown in the browser; not fed back to the agent). */
@@ -71,8 +97,8 @@ export interface LumenServer {
 
 export function createServer(opts: { port?: number; host?: string } = {}): LumenServer {
   const host = opts.host ?? "localhost";
-  let current: RenderDoc | null = null;
-  const history: RenderDoc[] = [];
+  // Canvases in insertion order — this is the browser's tab order.
+  const canvases = new Map<string, Canvas>();
   let seq = 0;
 
   // Feedback: a growing log (for display) plus a "consumed" cursor marking how
@@ -100,7 +126,7 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
 
       // --- REST API ----------------------------------------------------------
       if (path === "/api/state") {
-        return json({ current, history, feedback });
+        return json({ canvases: listCanvases(), feedback });
       }
       if (path === "/api/prompt") {
         return new Response(guide(), {
@@ -111,15 +137,35 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
         const body = (await req.json().catch(() => ({}))) as {
           ui?: string;
           title?: string | null;
+          canvas?: string | null;
         };
         if (!body.ui || typeof body.ui !== "string") {
           return json({ ok: false, error: "Missing 'ui' string" }, 400);
         }
-        const doc = render(body.ui, body.title ?? null);
-        return json({ ok: true, seq: doc.seq, url: publicUrl() });
+        const { doc, canvasId } = render(body.ui, body.title ?? null, body.canvas ?? null);
+        return json({ ok: true, seq: doc.seq, canvas: canvasId, url: publicUrl() });
+      }
+      if (path === "/api/fork" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as {
+          from?: string | null;
+          to?: string | null;
+          title?: string | null;
+        };
+        try {
+          const canvas = fork(body.from ?? DEFAULT_CANVAS, body.to ?? null, body.title ?? null);
+          return json({ ok: true, canvas: canvas.id });
+        } catch (e) {
+          return json({ ok: false, error: (e as Error).message }, 400);
+        }
+      }
+      if (path === "/api/close" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as { canvas?: string };
+        const ok = body.canvas ? closeCanvas(body.canvas) : false;
+        return json({ ok });
       }
       if (path === "/api/clear" && req.method === "POST") {
-        clear();
+        const body = (await req.json().catch(() => ({}))) as { canvas?: string | null };
+        clear(body.canvas ?? null);
         return json({ ok: true });
       }
       if (path === "/api/feedback" && req.method === "POST") {
@@ -130,6 +176,7 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
         const item = addFeedback({
           kind: body.kind === "comment" ? "comment" : "question",
           text: body.text,
+          canvasId: body.canvasId ?? null,
           statementId: body.statementId ?? null,
           label: body.label ?? null,
           seq: body.seq ?? null,
@@ -138,14 +185,12 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
         return json({ ok: true, id: item.id });
       }
       if (path === "/api/reply" && req.method === "POST") {
-        const body = (await req.json().catch(() => ({}))) as FeedbackInput & {
-          replyTo?: string | null;
-        };
+        const body = (await req.json().catch(() => ({}))) as FeedbackInput;
         if (!body.text || typeof body.text !== "string" || !body.text.trim()) {
           return json({ ok: false, error: "Missing 'text'" }, 400);
         }
-        // A reply inherits its target part from the message it answers, unless
-        // an explicit statementId is given.
+        // A reply inherits its target part / canvas from the message it answers,
+        // unless overridden explicitly.
         const target = body.replyTo
           ? feedback.find((f) => f.id === body.replyTo)
           : undefined;
@@ -153,6 +198,7 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
         const item = addReply({
           kind: statementId ? "comment" : "question",
           text: body.text,
+          canvasId: body.canvasId ?? target?.canvasId ?? null,
           statementId,
           label: body.label ?? target?.label ?? null,
           seq: body.seq ?? target?.seq ?? null,
@@ -185,7 +231,7 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
     websocket: {
       open(ws) {
         ws.subscribe("doc");
-        ws.send(JSON.stringify({ type: "init", current, history, feedback }));
+        ws.send(JSON.stringify({ type: "init", canvases: listCanvases(), feedback }));
       },
       message() {
         /* clients don't send anything meaningful yet */
@@ -200,23 +246,98 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
     return `http://${host}:${server.port}`;
   }
 
-  function broadcast(doc: RenderDoc | null): void {
-    server.publish("doc", JSON.stringify({ type: "render", current: doc }));
+  function listCanvases(): Canvas[] {
+    return [...canvases.values()];
   }
 
-  function render(ui: string, title: string | null): RenderDoc {
+  function broadcastCanvas(canvas: Canvas): void {
+    server.publish("doc", JSON.stringify({ type: "canvas", canvas }));
+  }
+
+  function ensureCanvas(
+    id: string,
+    seed?: { title?: string | null; forkedFrom?: string | null },
+  ): Canvas {
+    let canvas = canvases.get(id);
+    if (!canvas) {
+      canvas = {
+        id,
+        title: seed?.title?.trim() || id,
+        current: null,
+        history: [],
+        forkedFrom: seed?.forkedFrom ?? null,
+        createdAt: Date.now(),
+      };
+      canvases.set(id, canvas);
+    }
+    return canvas;
+  }
+
+  function render(
+    ui: string,
+    title: string | null,
+    canvasId: string | null,
+  ): { doc: RenderDoc; canvasId: string } {
+    const id = (canvasId ?? "").trim() || DEFAULT_CANVAS;
+    const canvas = ensureCanvas(id);
     seq += 1;
     const doc: RenderDoc = { seq, ui, title, ts: Date.now() };
-    current = doc;
-    history.unshift(doc);
-    if (history.length > HISTORY_CAP) history.pop();
-    broadcast(doc);
-    return doc;
+    canvas.current = doc;
+    canvas.history.unshift(doc);
+    if (canvas.history.length > HISTORY_CAP) canvas.history.pop();
+    broadcastCanvas(canvas);
+    return { doc, canvasId: id };
   }
 
-  function clear() {
-    current = null;
-    broadcast(null);
+  function fork(from: string, to: string | null, title: string | null): Canvas {
+    const src = canvases.get(from);
+    if (!src) throw new Error(`No such canvas: "${from}"`);
+    let id = (to ?? "").trim();
+    if (id) {
+      if (canvases.has(id)) throw new Error(`Canvas "${id}" already exists`);
+    } else {
+      // Derive a free "<from>-2", "<from>-3", … id.
+      let n = 2;
+      while (canvases.has(`${from}-${n}`)) n += 1;
+      id = `${from}-${n}`;
+    }
+    const canvas = ensureCanvas(id, {
+      title: title ?? `${src.title} (fork)`,
+      forkedFrom: from,
+    });
+    // Seed the fork with the source's current view as its first render.
+    if (src.current) {
+      seq += 1;
+      const doc: RenderDoc = {
+        seq,
+        ui: src.current.ui,
+        title: src.current.title,
+        ts: Date.now(),
+      };
+      canvas.current = doc;
+      canvas.history.unshift(doc);
+    }
+    broadcastCanvas(canvas);
+    return canvas;
+  }
+
+  function closeCanvas(id: string): boolean {
+    const existed = canvases.delete(id);
+    if (existed) server.publish("doc", JSON.stringify({ type: "canvas-closed", id }));
+    return existed;
+  }
+
+  function clear(canvasId: string | null): void {
+    const id = (canvasId ?? "").trim() || DEFAULT_CANVAS;
+    const canvas = canvases.get(id);
+    if (!canvas) return;
+    canvas.current = null;
+    broadcastCanvas(canvas);
+  }
+
+  function current(canvasId?: string | null): RenderDoc | null {
+    const id = (canvasId ?? "").trim() || DEFAULT_CANVAS;
+    return canvases.get(id)?.current ?? null;
   }
 
   // Only *user* messages are handed to the agent. Agent replies live in the same
@@ -235,9 +356,10 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
       author: input.author ?? "user",
       kind: input.kind,
       text: input.text.trim(),
+      canvasId: (input.canvasId ?? "").trim() || DEFAULT_CANVAS,
       statementId: input.statementId ?? null,
       label: input.label ?? null,
-      seq: input.seq ?? current?.seq ?? null,
+      seq: input.seq ?? current(input.canvasId)?.seq ?? null,
       replyTo: input.replyTo ?? null,
       ts: Date.now(),
     };
@@ -285,8 +407,11 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
     url: publicUrl(),
     port: server.port ?? opts.port ?? 4123,
     render,
+    fork,
+    listCanvases,
+    closeCanvas,
     clear,
-    current: () => current,
+    current,
     addFeedback,
     addReply,
     getFeedback: (id: string) => feedback.find((f) => f.id === id),

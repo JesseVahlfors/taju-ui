@@ -63,7 +63,22 @@ Then just ask your agent to *"show me X with lumen"*. It will:
 2. call **`render_ui`** with an OpenUI Lang program,
 3. — and the UI appears at `http://localhost:4123` (opened automatically on the first render).
 
-Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`, `await_feedback`, `reply_feedback`.
+Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`, `await_feedback`,
+`reply_feedback`, `fork_canvas`, `list_canvases`, `close_canvas`.
+
+### Multiple canvases (tabs) — branch a conversation
+
+Renders live on named **canvases**, shown as tabs in the browser. `render_ui`
+targets the `"main"` canvas unless you pass a `canvas` name (an unknown name
+creates a new tab). Each canvas keeps its own current view, history, comment
+threads and Ask log — independent from the others.
+
+To explore an alternative without losing the original, **`fork_canvas`** branches
+a canvas into a new one seeded with its current view; render to the new canvas to
+change it. The human can do the same from the browser with the **⑂ Branch** button.
+`list_canvases` shows what's open; `close_canvas` (or the tab's ✕) removes one.
+`await_feedback` reports which canvas each message came from, so the agent acts on
+the right tab.
 
 ### Talking back to the agent — both ways
 

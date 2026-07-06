@@ -51,9 +51,12 @@ export async function runMcp(opts: { host?: string } = {}) {
           "Render a rich UI in the user's browser by describing it in OpenUI Lang. " +
           "Call get_ui_guide FIRST if you don't know the syntax and component list. " +
           "The whole `ui` argument must be a valid OpenUI Lang program that defines `root`. " +
-          "Each render replaces the current view live at " +
-          `${app.url}. After rendering, the user can ask a question or comment on a ` +
-          "part of the view — call await_feedback to receive those replies.",
+          "Each render replaces the current view of its canvas live at " +
+          `${app.url}. ` +
+          'Renders go to the "main" canvas unless you pass a `canvas` name — use ' +
+          "multiple canvases (browser tabs) to keep alternatives side by side, e.g. when " +
+          "branching from a comment. After rendering, the user can ask a question or comment " +
+          "on a part of the view — call await_feedback to receive those replies.",
         inputSchema: {
           type: "object",
           properties: {
@@ -66,8 +69,59 @@ export async function runMcp(opts: { host?: string } = {}) {
               type: "string",
               description: "Optional short label for this render (shown in history).",
             },
+            canvas: {
+              type: "string",
+              description:
+                'Which canvas (browser tab) to render to. Defaults to "main". ' +
+                "An unknown name creates a new canvas. Use fork_canvas to branch an " +
+                "existing view into a new canvas instead of starting blank.",
+            },
           },
           required: ["ui"],
+        },
+      },
+      {
+        name: "fork_canvas",
+        description:
+          "Branch a canvas into a new one, seeded with the source canvas's current view. " +
+          "Use this to explore an alternative without losing the original — e.g. a user " +
+          "comments on a part and you want to try a variant. Both canvases then live as " +
+          "tabs in the browser. Follow up with render_ui (canvas = the new id) to change it.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            from: {
+              type: "string",
+              description: 'The canvas to branch from. Defaults to "main".',
+            },
+            to: {
+              type: "string",
+              description:
+                "Optional id/name for the new canvas. If omitted, one is derived (e.g. \"main-2\").",
+            },
+            title: {
+              type: "string",
+              description: "Optional display label for the new canvas tab.",
+            },
+          },
+        },
+      },
+      {
+        name: "list_canvases",
+        description:
+          "List the open canvases (browser tabs) with their ids, titles, latest render, " +
+          "and where each was forked from. Use it to see what's on screen before rendering.",
+        inputSchema: { type: "object", properties: {} },
+      },
+      {
+        name: "close_canvas",
+        description: "Close a canvas (browser tab) and discard its view.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            canvas: { type: "string", description: "The canvas id to close." },
+          },
+          required: ["canvas"],
         },
       },
       {
@@ -146,8 +200,79 @@ export async function runMcp(opts: { host?: string } = {}) {
     }
 
     if (name === "clear_ui") {
-      app.clear();
-      return { content: [{ type: "text", text: "Cleared the view." }] };
+      const canvas = (args as any)?.canvas ? String((args as any).canvas) : null;
+      app.clear(canvas);
+      return {
+        content: [
+          { type: "text", text: `Cleared the ${canvas ?? "main"} canvas.` },
+        ],
+      };
+    }
+
+    if (name === "list_canvases") {
+      const list = app.listCanvases();
+      if (!list.length) {
+        return {
+          content: [
+            { type: "text", text: "No canvases yet. Call render_ui to create one." },
+          ],
+        };
+      }
+      const lines = list.map((c) => {
+        const from = c.forkedFrom ? `, forked from "${c.forkedFrom}"` : "";
+        const cur = c.current
+          ? `seq ${c.current.seq}${c.current.title ? ` — ${c.current.title}` : ""}`
+          : "empty";
+        return `- "${c.id}" (${c.title})${from} — ${cur}`;
+      });
+      return {
+        content: [
+          { type: "text", text: `${list.length} canvas(es):\n${lines.join("\n")}` },
+        ],
+      };
+    }
+
+    if (name === "fork_canvas") {
+      const from = (args as any)?.from ? String((args as any).from) : "main";
+      const to = (args as any)?.to ? String((args as any).to) : null;
+      const title = (args as any)?.title ? String((args as any).title) : null;
+      try {
+        const canvas = app.fork(from, to, title);
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `Forked "${from}" → new canvas "${canvas.id}" (a new tab at ${app.url}). ` +
+                `Render to it with render_ui using canvas: "${canvas.id}".`,
+            },
+          ],
+        };
+      } catch (e) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `Error: ${(e as Error).message}` }],
+        };
+      }
+    }
+
+    if (name === "close_canvas") {
+      const canvas = String((args as any)?.canvas ?? "");
+      if (!canvas) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Error: `canvas` is required." }],
+        };
+      }
+      const ok = app.closeCanvas(canvas);
+      return {
+        content: [
+          {
+            type: "text",
+            text: ok ? `Closed canvas "${canvas}".` : `No such canvas: "${canvas}".`,
+          },
+        ],
+      };
     }
 
     if (name === "await_feedback") {
@@ -165,12 +290,13 @@ export async function runMcp(opts: { host?: string } = {}) {
         };
       }
       const lines = items.map((f) => {
-        const where =
+        const part =
           f.kind === "comment" && f.label
-            ? ` (comment on part "${f.statementId}" — ${f.label})`
+            ? `comment on part "${f.statementId}" — ${f.label}`
             : f.kind === "comment" && f.statementId
-              ? ` (comment on part "${f.statementId}")`
-              : " (overall question)";
+              ? `comment on part "${f.statementId}"`
+              : "overall question";
+        const where = ` (${part}, canvas "${f.canvasId}")`;
         // Surface explicit threading: if this follows up on one of the agent's
         // own replies, quote what it is answering so the agent keeps context.
         const parent = f.replyTo ? app.getFeedback(f.replyTo) : undefined;
@@ -212,9 +338,10 @@ export async function runMcp(opts: { host?: string } = {}) {
       const item = app.addReply({
         kind: statementId ? "comment" : "question",
         text,
+        canvasId: target?.canvasId ?? null,
         statementId,
         label: target?.label ?? null,
-        seq: target?.seq ?? app.current()?.seq ?? null,
+        seq: target?.seq ?? app.current(target?.canvasId)?.seq ?? null,
         replyTo,
       });
       const where = statementId
@@ -239,13 +366,14 @@ export async function runMcp(opts: { host?: string } = {}) {
           content: [{ type: "text", text: "Error: `ui` is empty." }],
         };
       }
-      const doc = app.render(ui, title);
+      const canvasArg = (args as any)?.canvas ? String((args as any).canvas) : null;
+      const { doc, canvasId } = app.render(ui, title, canvasArg);
       if (!opened) {
         opened = true;
         if (process.env.LUMEN_OPEN !== "0") openBrowser(app.url);
       }
       const warnings = validate(ui);
-      let text = `Rendered (seq ${doc.seq}) at ${app.url} — the browser view updated live.`;
+      let text = `Rendered (seq ${doc.seq}) on canvas "${canvasId}" at ${app.url} — the browser view updated live.`;
       if (warnings.length) {
         text +=
           "\n\nValidation warnings (the view still rendered what it could — fix these for a clean result):\n- " +

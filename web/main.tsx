@@ -3,10 +3,8 @@ import { createRoot } from "react-dom/client";
 import { Renderer } from "@openuidev/react-lang";
 import { webLibrary } from "./webLibrary";
 import { AnnotateProvider, CommentPopover, type AnnotateCtx } from "./annotate";
-import type { Feedback } from "./types";
+import type { Canvas, Feedback, RenderDoc } from "./types";
 import "./styles.css";
-
-type RenderDoc = { seq: number; ui: string; title: string | null; ts: number };
 
 /* --------------------------------------------------------------- theming */
 
@@ -28,8 +26,7 @@ function useTheme(): [string, () => void] {
 /* ------------------------------------------------------------ websocket */
 
 function useLumenSocket() {
-  const [current, setCurrent] = useState<RenderDoc | null>(null);
-  const [history, setHistory] = useState<RenderDoc[]>([]);
+  const [canvases, setCanvases] = useState<Canvas[]>([]);
   const [feedback, setFeedback] = useState<Feedback[]>([]);
   const [connected, setConnected] = useState(false);
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -37,6 +34,14 @@ function useLumenSocket() {
   useEffect(() => {
     let ws: WebSocket | null = null;
     let closed = false;
+
+    // Upsert a canvas, preserving tab (creation) order for existing ones.
+    const upsert = (canvas: Canvas) =>
+      setCanvases((cs) =>
+        cs.some((c) => c.id === canvas.id)
+          ? cs.map((c) => (c.id === canvas.id ? canvas : c))
+          : [...cs, canvas],
+      );
 
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -50,19 +55,12 @@ function useLumenSocket() {
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
         if (msg.type === "init") {
-          setCurrent(msg.current);
-          setHistory(msg.history ?? []);
+          setCanvases(msg.canvases ?? []);
           setFeedback(msg.feedback ?? []);
-        } else if (msg.type === "render") {
-          setCurrent(msg.current);
-          if (msg.current) {
-            setHistory((h) =>
-              [msg.current, ...h.filter((d) => d.seq !== msg.current.seq)].slice(
-                0,
-                50,
-              ),
-            );
-          }
+        } else if (msg.type === "canvas") {
+          upsert(msg.canvas);
+        } else if (msg.type === "canvas-closed") {
+          setCanvases((cs) => cs.filter((c) => c.id !== msg.id));
         } else if (msg.type === "feedback") {
           setFeedback((f) =>
             f.some((x) => x.id === msg.item.id) ? f : [...f, msg.item],
@@ -79,7 +77,7 @@ function useLumenSocket() {
     };
   }, []);
 
-  return { current, history, feedback, connected };
+  return { canvases, feedback, connected };
 }
 
 /* --------------------------------------------------------------- helpers */
@@ -270,9 +268,82 @@ function QuestionBar({
   );
 }
 
+/** Canvas tabs — switch between open views, branch, or close one. */
+function TabBar({
+  canvases,
+  activeId,
+  counts,
+  onSelect,
+  onFork,
+  onClose,
+}: {
+  canvases: Canvas[];
+  activeId: string | null;
+  counts: Record<string, number>;
+  onSelect: (id: string) => void;
+  onFork: () => void;
+  onClose: (id: string) => void;
+}) {
+  return (
+    <div className="flex items-center gap-1 overflow-x-auto border-b border-black/10 bg-white/50 px-2 dark:border-white/10 dark:bg-slate-900/40">
+      {canvases.map((c) => {
+        const active = c.id === activeId;
+        const n = counts[c.id] ?? 0;
+        return (
+          <div
+            key={c.id}
+            className={`group/tab flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm transition-colors ${
+              active
+                ? "border-indigo-500 text-slate-900 dark:text-slate-100"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+            }`}
+          >
+            <button
+              onClick={() => onSelect(c.id)}
+              className="flex max-w-[11rem] items-center gap-1.5"
+            >
+              {c.forkedFrom && (
+                <span
+                  title={`forked from ${c.forkedFrom}`}
+                  className="text-xs text-slate-400"
+                >
+                  ⑂
+                </span>
+              )}
+              <span className="truncate">{c.title}</span>
+              {n > 0 && (
+                <span className="rounded-full bg-indigo-100 px-1.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                  💬{n}
+                </span>
+              )}
+            </button>
+            {canvases.length > 1 && (
+              <button
+                onClick={() => onClose(c.id)}
+                title="Close canvas"
+                className="rounded text-slate-400 opacity-0 hover:bg-black/10 hover:text-slate-700 group-hover/tab:opacity-100 dark:hover:bg-white/10 dark:hover:text-slate-200"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        );
+      })}
+      <button
+        onClick={onFork}
+        title="Branch the current canvas into a new tab"
+        className="ml-1 shrink-0 rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-black/5 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-slate-100"
+      >
+        ⑂ Branch
+      </button>
+    </div>
+  );
+}
+
 function App() {
   const [theme, toggleTheme] = useTheme();
-  const { current, history, feedback, connected } = useLumenSocket();
+  const { canvases, feedback, connected } = useLumenSocket();
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [viewingSeq, setViewingSeq] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [mode, setMode] = useState(false);
@@ -281,6 +352,22 @@ function App() {
   );
   const [flash, setFlash] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<Feedback | null>(null);
+
+  // Keep a valid active canvas as tabs come and go.
+  const activeCanvas = useMemo(
+    () => canvases.find((c) => c.id === activeId) ?? canvases[0] ?? null,
+    [canvases, activeId],
+  );
+  useEffect(() => {
+    if (activeCanvas && activeCanvas.id !== activeId) setActiveId(activeCanvas.id);
+  }, [activeCanvas, activeId]);
+
+  const canvasId = activeCanvas?.id ?? null;
+  const current = activeCanvas?.current ?? null;
+  const history = activeCanvas?.history ?? [];
+
+  // Switching canvases returns to that tab's live view.
+  useEffect(() => setViewingSeq(null), [canvasId]);
 
   const shown = useMemo(() => {
     if (viewingSeq == null) return current;
@@ -292,28 +379,43 @@ function App() {
   // Leaving comment mode or switching docs closes any open popover.
   useEffect(() => setActive(null), [mode, shown?.seq]);
 
+  // Feedback scoped to the active canvas — each tab has its own threads.
+  const canvasFeedback = useMemo(
+    () => feedback.filter((f) => f.canvasId === canvasId),
+    [feedback, canvasId],
+  );
+
   const labels = useMemo(() => parsePartLabels(shown?.ui ?? ""), [shown?.ui]);
   // Comment threads are keyed by part id, not render seq — an annotation on a
   // part persists across re-renders (Notion-style), so a user comment and the
   // agent's reply (posted against a later render) stay in the same thread.
   const questions = useMemo(
     () =>
-      feedback
+      canvasFeedback
         .filter((f) => f.kind === "question")
         .sort((a, b) => a.ts - b.ts),
-    [feedback],
+    [canvasFeedback],
   );
   const userCommentCount = useMemo(
     () =>
-      feedback.filter(
+      canvasFeedback.filter(
         (f) =>
           f.kind === "comment" &&
           f.author === "user" &&
           f.statementId != null &&
           f.statementId in labels,
       ).length,
-    [feedback, labels],
+    [canvasFeedback, labels],
   );
+  // User-comment count per canvas, for the tab badges.
+  const commentCounts = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const f of feedback) {
+      if (f.kind === "comment" && f.author === "user")
+        m[f.canvasId] = (m[f.canvasId] ?? 0) + 1;
+    }
+    return m;
+  }, [feedback]);
 
   // The render immediately preceding the one on screen — the diff baseline.
   const prevDoc = useMemo(() => {
@@ -346,10 +448,10 @@ function App() {
   const close = useCallback(() => setActive(null), []);
   const commentsFor = useCallback(
     (sid: string) =>
-      feedback
+      canvasFeedback
         .filter((f) => f.kind === "comment" && f.statementId === sid)
         .sort((a, b) => a.ts - b.ts),
-    [feedback],
+    [canvasFeedback],
   );
   const diffFor = useCallback((sid: string) => diffMap[sid] ?? null, [diffMap]);
   const labelFor = useCallback((sid: string) => labels[sid] ?? sid, [labels]);
@@ -357,7 +459,7 @@ function App() {
     (sid: string, text: string) => {
       // Thread an explicit reply onto the agent's latest turn in this part's
       // thread, so the agent sees the follow-up as answering its own reply.
-      const lastAgent = [...feedback]
+      const lastAgent = [...canvasFeedback]
         .reverse()
         .find(
           (f) =>
@@ -368,13 +470,14 @@ function App() {
       return postFeedback({
         kind: "comment",
         text,
+        canvasId: canvasId ?? undefined,
         statementId: sid,
         label: labels[sid] ?? sid,
         seq: shown?.seq ?? null,
         replyTo: lastAgent?.id ?? null,
       });
     },
-    [feedback, labels, shown?.seq],
+    [canvasFeedback, canvasId, labels, shown?.seq],
   );
 
   const ctx: AnnotateCtx = {
@@ -392,11 +495,40 @@ function App() {
     setFlash(m);
     setTimeout(() => setFlash(null), 2200);
   };
-  const clear = () => fetch("/api/clear", { method: "POST" }).catch(() => {});
+  const post = (url: string, body: unknown) =>
+    fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const clear = () => post("/api/clear", { canvas: canvasId }).catch(() => {});
+  const forkCanvas = async () => {
+    if (!canvasId) return;
+    try {
+      const res = await post("/api/fork", { from: canvasId });
+      const data = await res.json();
+      if (data.ok) {
+        setActiveId(data.canvas);
+        showFlash(`Branched into “${data.canvas}”`);
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+  const closeCanvas = (id: string) => {
+    // Fall back to a neighbouring tab before this one disappears.
+    if (id === canvasId) {
+      const i = canvases.findIndex((c) => c.id === id);
+      const next = canvases[i + 1] ?? canvases[i - 1] ?? null;
+      setActiveId(next?.id ?? null);
+    }
+    post("/api/close", { canvas: id }).catch(() => {});
+  };
   const askQuestion = (text: string) => {
     postFeedback({
       kind: "question",
       text,
+      canvasId: canvasId ?? undefined,
       seq: shown?.seq ?? null,
       replyTo: replyTo?.id ?? null,
     });
@@ -470,6 +602,17 @@ function App() {
           </button>
         </div>
       </header>
+
+      {canvases.length > 0 && (
+        <TabBar
+          canvases={canvases}
+          activeId={canvasId}
+          counts={commentCounts}
+          onSelect={setActiveId}
+          onFork={forkCanvas}
+          onClose={closeCanvas}
+        />
+      )}
 
       <AnnotateProvider value={ctx}>
         <div className="flex min-h-0 flex-1">
