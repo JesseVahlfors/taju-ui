@@ -9,6 +9,31 @@ export type RenderDoc = {
   ts: number;
 };
 
+export type FeedbackKind = "question" | "comment";
+
+/** A message the human sends back from the browser to the agent. */
+export type FeedbackItem = {
+  id: string;
+  kind: FeedbackKind;
+  /** The user's text. */
+  text: string;
+  /** For "comment": the statement id of the part being commented on. */
+  statementId: string | null;
+  /** A human label for that part (e.g. "kpis · Grid"). */
+  label: string | null;
+  /** The render (seq) the feedback refers to. */
+  seq: number | null;
+  ts: number;
+};
+
+export type FeedbackInput = {
+  kind: FeedbackKind;
+  text: string;
+  statementId?: string | null;
+  label?: string | null;
+  seq?: number | null;
+};
+
 const DIST_DIR = fileURLToPath(new URL("../../dist", import.meta.url));
 const HISTORY_CAP = 50;
 
@@ -22,6 +47,12 @@ export interface LumenServer {
   render(ui: string, title?: string | null): RenderDoc;
   clear(): void;
   current(): RenderDoc | null;
+  /** Record feedback from the browser and notify any waiter. */
+  addFeedback(input: FeedbackInput): FeedbackItem;
+  /** Resolve with feedback not yet handed to the agent, waiting up to timeoutMs. */
+  waitForFeedback(timeoutMs: number): Promise<FeedbackItem[]>;
+  /** Number of feedback items not yet consumed by the agent. */
+  pendingFeedback(): number;
   stop(): void;
 }
 
@@ -30,6 +61,14 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
   let current: RenderDoc | null = null;
   const history: RenderDoc[] = [];
   let seq = 0;
+
+  // Feedback: a growing log (for display) plus a "consumed" cursor marking how
+  // far the agent has read. Waiters let the agent long-poll for new items.
+  const feedback: FeedbackItem[] = [];
+  let consumed = 0;
+  let fbCounter = 0;
+  const FEEDBACK_CAP = 200;
+  const waiters: Array<(items: FeedbackItem[]) => void> = [];
 
   const distIndex = Bun.file(`${DIST_DIR}/index.html`);
 
@@ -48,7 +87,7 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
 
       // --- REST API ----------------------------------------------------------
       if (path === "/api/state") {
-        return json({ current, history });
+        return json({ current, history, feedback });
       }
       if (path === "/api/prompt") {
         return new Response(guide(), {
@@ -70,6 +109,25 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
         clear();
         return json({ ok: true });
       }
+      if (path === "/api/feedback" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as FeedbackInput;
+        if (!body.text || typeof body.text !== "string" || !body.text.trim()) {
+          return json({ ok: false, error: "Missing 'text'" }, 400);
+        }
+        const item = addFeedback({
+          kind: body.kind === "comment" ? "comment" : "question",
+          text: body.text,
+          statementId: body.statementId ?? null,
+          label: body.label ?? null,
+          seq: body.seq ?? null,
+        });
+        return json({ ok: true, id: item.id });
+      }
+      if (path === "/api/feedback/pending") {
+        const waitSec = Number(url.searchParams.get("wait") ?? 0);
+        const items = waitSec > 0 ? await waitForFeedback(waitSec * 1000) : takePending();
+        return json({ items });
+      }
 
       // --- Static SPA --------------------------------------------------------
       if (await distIndex.exists()) {
@@ -90,7 +148,7 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
     websocket: {
       open(ws) {
         ws.subscribe("doc");
-        ws.send(JSON.stringify({ type: "init", current, history }));
+        ws.send(JSON.stringify({ type: "init", current, history, feedback }));
       },
       message() {
         /* clients don't send anything meaningful yet */
@@ -124,12 +182,62 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
     broadcast(null);
   }
 
+  function takePending(): FeedbackItem[] {
+    const pending = feedback.slice(consumed);
+    consumed = feedback.length;
+    return pending;
+  }
+
+  function addFeedback(input: FeedbackInput): FeedbackItem {
+    fbCounter += 1;
+    const item: FeedbackItem = {
+      id: `f${Date.now()}-${fbCounter}`,
+      kind: input.kind,
+      text: input.text.trim(),
+      statementId: input.statementId ?? null,
+      label: input.label ?? null,
+      seq: input.seq ?? current?.seq ?? null,
+      ts: Date.now(),
+    };
+    feedback.push(item);
+    if (feedback.length > FEEDBACK_CAP) {
+      feedback.shift();
+      if (consumed > 0) consumed -= 1;
+    }
+    server.publish("doc", JSON.stringify({ type: "feedback", item }));
+    if (waiters.length) {
+      const batch = takePending();
+      waiters.splice(0).forEach((w) => w(batch));
+    }
+    return item;
+  }
+
+  function waitForFeedback(timeoutMs: number): Promise<FeedbackItem[]> {
+    const pending = takePending();
+    if (pending.length) return Promise.resolve(pending);
+    return new Promise((resolve) => {
+      const w = (items: FeedbackItem[]) => {
+        clearTimeout(timer);
+        resolve(items);
+      };
+      const timer = setTimeout(() => {
+        const i = waiters.indexOf(w);
+        if (i >= 0) waiters.splice(i, 1);
+        resolve([]);
+      }, timeoutMs);
+      waiters.push(w);
+    });
+  }
+
   return {
     url: publicUrl(),
     port: server.port ?? opts.port ?? 4123,
     render,
     clear,
     current: () => current,
+    addFeedback,
+    waitForFeedback,
+    pendingFeedback: () => feedback.length - consumed,
     stop: () => server.stop(true),
   };
 }

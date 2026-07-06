@@ -104,11 +104,14 @@ const Grid = defineComponent({
     columns: z.number().optional().describe("1-4, default 2"),
   }),
   component: ({ props, renderNode }: R) => {
+    // Container-query based, so grids collapse to fewer columns when the
+    // available width shrinks (e.g. when the comments panel is open) rather
+    // than tracking the viewport.
     const cols: Record<number, string> = {
-      1: "sm:grid-cols-1",
-      2: "sm:grid-cols-2",
-      3: "sm:grid-cols-2 lg:grid-cols-3",
-      4: "sm:grid-cols-2 lg:grid-cols-4",
+      1: "",
+      2: "@md:grid-cols-2",
+      3: "@md:grid-cols-2 @3xl:grid-cols-3",
+      4: "@md:grid-cols-2 @3xl:grid-cols-4",
     };
     const c = cols[Math.min(4, Math.max(1, Math.round(props.columns ?? 2)))];
     return (

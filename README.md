@@ -63,7 +63,20 @@ Then just ask your agent to *"show me X with lumen"*. It will:
 2. call **`render_ui`** with an OpenUI Lang program,
 3. — and the UI appears at `http://localhost:4123` (opened automatically on the first render).
 
-Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`.
+Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`, `await_feedback`.
+
+### Talking back to the agent
+
+The rendered view has two inputs so the human can reply:
+
+1. **Ask** — a simple bar at the bottom for an **overall question** about the view.
+2. **Comment** — open the **Comments** panel, then click any part of the view (or pick it from the dropdown) to leave a **comment on that specific part**. Parts show a 💬 badge with their comment count.
+
+The agent receives these by calling **`await_feedback`** (long-polls until the user replies), which returns each message and, for comments, the exact part id it targets — so the agent can act on precise feedback and re-render. A typical loop:
+
+```
+render_ui  →  (user asks / comments)  →  await_feedback  →  render_ui  →  …
+```
 
 ---
 
@@ -103,6 +116,7 @@ lumen serve [--port <n>] [--no-open]   Start the web UI server
 lumen mcp   [--port <n>]               Run as an MCP server over stdio
 lumen render <file|-> [--title <t>]    Send an OpenUI Lang doc to a running server
 lumen clear                            Clear the current view
+lumen feedback [--wait <secs>]         Drain pending user questions/comments ('--wait' long-polls)
 lumen prompt                           Print the OpenUI Lang guide + catalog
 ```
 

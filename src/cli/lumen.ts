@@ -10,6 +10,7 @@ Usage:
   lumen mcp   [--port <n>]               Run as an MCP server over stdio (for coding agents)
   lumen render <file|-> [--title <t>]    Send an OpenUI Lang doc to a running server ('-' = stdin)
   lumen clear                            Clear the current view
+  lumen feedback [--wait <secs>]         Drain pending user questions/comments ('--wait' long-polls)
   lumen prompt                           Print the OpenUI Lang guide + component catalog
   lumen help                             Show this help
 
@@ -91,6 +92,29 @@ async function main() {
       try {
         await fetch(`${baseUrl(args)}/api/clear`, { method: "POST" });
         console.error("[lumen] cleared");
+      } catch {
+        console.error("[lumen] could not reach the server.");
+        process.exit(1);
+      }
+      break;
+    }
+
+    case "feedback": {
+      const wait = flag(args, "--wait");
+      const q = wait ? `?wait=${Number(wait)}` : "";
+      try {
+        const res = await fetch(`${baseUrl(args)}/api/feedback/pending${q}`);
+        const data: any = await res.json();
+        const items = data.items ?? [];
+        if (!items.length) {
+          console.error("[lumen] no pending feedback");
+        } else {
+          for (const f of items) {
+            const where =
+              f.kind === "comment" ? ` [on ${f.statementId ?? "?"}]` : " [question]";
+            console.log(`${where} ${f.text}`);
+          }
+        }
       } catch {
         console.error("[lumen] could not reach the server.");
         process.exit(1);

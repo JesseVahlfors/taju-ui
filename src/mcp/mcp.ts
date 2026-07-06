@@ -51,7 +51,8 @@ export async function runMcp() {
           "Call get_ui_guide FIRST if you don't know the syntax and component list. " +
           "The whole `ui` argument must be a valid OpenUI Lang program that defines `root`. " +
           "Each render replaces the current view live at " +
-          `${app.url}.`,
+          `${app.url}. After rendering, the user can ask a question or comment on a ` +
+          "part of the view — call await_feedback to receive those replies.",
         inputSchema: {
           type: "object",
           properties: {
@@ -79,6 +80,25 @@ export async function runMcp() {
         description: "Clear the current view in the browser.",
         inputSchema: { type: "object", properties: {} },
       },
+      {
+        name: "await_feedback",
+        description:
+          "Wait for the human to reply from the browser and return their messages. " +
+          "They can ask an overall question about the view, or leave a comment on a " +
+          "specific part (identified by its statement id). Call this after render_ui " +
+          "when you want to act on the user's response — it blocks until they reply " +
+          "or the timeout elapses. Returns immediately if messages are already pending.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            timeout_seconds: {
+              type: "number",
+              description:
+                "How long to wait for a reply before returning empty (default 300, max 3600).",
+            },
+          },
+        },
+      },
     ],
   }));
 
@@ -92,6 +112,37 @@ export async function runMcp() {
     if (name === "clear_ui") {
       app.clear();
       return { content: [{ type: "text", text: "Cleared the view." }] };
+    }
+
+    if (name === "await_feedback") {
+      const raw = Number((args as any)?.timeout_seconds ?? 300);
+      const secs = Math.max(1, Math.min(3600, Number.isFinite(raw) ? raw : 300));
+      const items = await app.waitForFeedback(secs * 1000);
+      if (!items.length) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `No feedback within ${secs}s. Call await_feedback again to keep waiting, or continue.`,
+            },
+          ],
+        };
+      }
+      const lines = items.map((f) => {
+        const where =
+          f.kind === "comment" && f.label
+            ? ` (comment on part "${f.statementId}" — ${f.label})`
+            : " (overall question)";
+        return `- ${f.text}${where}`;
+      });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `The user sent ${items.length} message(s):\n${lines.join("\n")}`,
+          },
+        ],
+      };
     }
 
     if (name === "render_ui") {
