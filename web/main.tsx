@@ -4,6 +4,7 @@ import { Renderer } from "@openuidev/react-lang";
 import { webLibrary } from "./webLibrary";
 import { AnnotateProvider, CommentPopover, type AnnotateCtx } from "./annotate";
 import { SubmitProvider, type SubmitFn } from "@lib/inputs";
+import { isComposing } from "./ime";
 import type { Canvas, Feedback, RenderDoc } from "./types";
 import "./styles.css";
 
@@ -30,6 +31,9 @@ function useLumenSocket() {
   const [canvases, setCanvases] = useState<Canvas[]>([]);
   const [feedback, setFeedback] = useState<Feedback[]>([]);
   const [connected, setConnected] = useState(false);
+  // Whether an agent is blocked in await_feedback, and how many of the human's
+  // messages it has not read yet.
+  const [presence, setPresence] = useState({ listening: false, pending: 0 });
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -58,6 +62,9 @@ function useLumenSocket() {
         if (msg.type === "init") {
           setCanvases(msg.canvases ?? []);
           setFeedback(msg.feedback ?? []);
+          setPresence({ listening: !!msg.listening, pending: msg.pending ?? 0 });
+        } else if (msg.type === "presence") {
+          setPresence({ listening: !!msg.listening, pending: msg.pending ?? 0 });
         } else if (msg.type === "canvas") {
           upsert(msg.canvas);
         } else if (msg.type === "canvas-closed") {
@@ -78,7 +85,7 @@ function useLumenSocket() {
     };
   }, []);
 
-  return { canvases, feedback, connected };
+  return { canvases, feedback, connected, presence };
 }
 
 /* --------------------------------------------------------------- helpers */
@@ -218,15 +225,44 @@ function Conversation({
   );
 }
 
+/**
+ * Says where a message actually goes. The agent only receives messages while it
+ * is blocked in await_feedback; the rest of the time they queue. Saying so
+ * beats an Ask bar that looks like a chat and answers like a void.
+ */
+function Presence({ listening, pending }: { listening: boolean; pending: number }) {
+  if (listening) {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+        Agent is listening
+      </span>
+    );
+  }
+  return (
+    <span
+      className="flex items-center gap-1.5 text-xs text-slate-400"
+      title="lumen cannot push to the agent. It will see this the next time it checks for feedback."
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-slate-300 dark:bg-slate-600" />
+      {pending > 0
+        ? `${pending} queued — the agent will see ${pending === 1 ? "it" : "them"} when it next checks`
+        : "Agent is not listening right now"}
+    </span>
+  );
+}
+
 /** The always-visible overall-question bar (form #1). */
 function QuestionBar({
   onAsk,
   replyTo,
   onClearReply,
+  presence,
 }: {
   onAsk: (text: string) => void;
   replyTo: Feedback | null;
   onClearReply: () => void;
+  presence: { listening: boolean; pending: number };
 }) {
   const [q, setQ] = useState("");
   const ask = () => {
@@ -236,6 +272,9 @@ function QuestionBar({
   };
   return (
     <div className="border-t border-black/10 bg-white/80 backdrop-blur dark:border-white/10 dark:bg-slate-900/80">
+      <div className="flex items-center justify-end px-4 pt-1.5">
+        <Presence {...presence} />
+      </div>
       {replyTo && (
         <div className="flex items-center gap-2 border-b border-black/5 px-4 py-1.5 text-xs text-slate-500 dark:border-white/5 dark:text-slate-400">
           <span className="text-indigo-500">↩ Replying to agent:</span>
@@ -253,7 +292,7 @@ function QuestionBar({
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && ask()}
+          onKeyDown={(e) => e.key === "Enter" && !isComposing(e) && ask()}
           placeholder={
             replyTo ? "Reply to the agent…" : "Ask your agent about this view…"
           }
@@ -345,7 +384,7 @@ function TabBar({
 
 function App() {
   const [theme, toggleTheme] = useTheme();
-  const { canvases, feedback, connected } = useLumenSocket();
+  const { canvases, feedback, connected, presence } = useLumenSocket();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [viewingSeq, setViewingSeq] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -729,6 +768,7 @@ function App() {
                 onAsk={askQuestion}
                 replyTo={replyTo}
                 onClearReply={() => setReplyTo(null)}
+                presence={presence}
               />
             )}
           </div>

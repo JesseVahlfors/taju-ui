@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Feedback } from "./types";
+import { isComposing } from "./ime";
 
 /** Per-part source diff of the current render vs. its predecessor. */
 export type PartDiff = { before: string | null; after: string; seq: number };
@@ -187,7 +188,8 @@ export function CommentPopover() {
   // Close on Escape or a click outside the popover / any part.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") c.close();
+      // Escape during composition cancels the conversion, not the popover.
+      if (e.key === "Escape" && !e.isComposing) c.close();
     };
     const onDown = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
@@ -279,7 +281,7 @@ export function CommentPopover() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
               e.preventDefault();
               submit();
             }

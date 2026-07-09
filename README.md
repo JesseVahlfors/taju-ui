@@ -92,6 +92,16 @@ And the conversation goes **back** to the human, not just a re-render:
 - **The agent replies in words** — after `await_feedback` returns a message (with its `message_id`), the agent calls **`reply_feedback`** to answer. Comment replies appear as an agent turn (🤖) in that part's popover thread; answers to an overall question appear in the **Ask conversation log** above the bar. A part's thread persists across re-renders, so a comment and its reply stay together.
 - **Changes quote their diff** — every `render_ui` is diffed against the previous render per part. Changed parts get an **✨ updated** marker on the canvas, and their popover shows the exact **before → after** source — so the human sees precisely what their comment changed, no manual diffing.
 
+### Who is listening
+
+lumen **cannot push** to the agent: it only receives messages while it is blocked
+in `await_feedback`. So the Ask bar says which it is — *“Agent is listening”*, or
+*“N queued — the agent will see them when it next checks”* — rather than looking
+like a chat and answering like a void. If a message is still unread, **every other
+tool result carries the unread count**, so whatever the agent does next, it finds
+out someone is waiting. Rendering a `Form` or a `Choice` also tells the agent to
+go wait on `await_feedback`, since a button nobody is listening for does nothing.
+
 The agent receives feedback via **`await_feedback`** (long-polls until the user replies); each message includes a `message_id` and, for comments, the exact part id it targets. A typical loop:
 
 ```

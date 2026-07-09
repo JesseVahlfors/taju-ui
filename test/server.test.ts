@@ -118,6 +118,50 @@ describe("feedback", () => {
   });
 });
 
+// lumen cannot push to the agent, so the browser has to be told whether anyone
+// is actually on the other end of the Ask bar.
+describe("presence", () => {
+  test("nobody is listening until the agent calls await_feedback", async () => {
+    expect(app.isListening()).toBe(false);
+    const pending = app.waitForFeedback(5_000);
+    expect(app.isListening()).toBe(true);
+    app.addFeedback({ kind: "question", text: "hi" });
+    await pending;
+    expect(app.isListening()).toBe(false);
+  });
+
+  test("listening ends when the wait times out", async () => {
+    const pending = app.waitForFeedback(20);
+    expect(app.isListening()).toBe(true);
+    await pending;
+    expect(app.isListening()).toBe(false);
+  });
+
+  test("a message sent to nobody is queued, not lost", async () => {
+    app.addFeedback({ kind: "question", text: "anyone there?" });
+    expect(app.isListening()).toBe(false);
+    expect(app.pendingFeedback()).toBe(1);
+    // It is still there whenever the agent gets around to asking.
+    const items = await app.waitForFeedback(10);
+    expect(items.map((f) => f.text)).toEqual(["anyone there?"]);
+    expect(app.pendingFeedback()).toBe(0);
+  });
+
+  test("/api/state reports presence for a browser that just connected", async () => {
+    app.addFeedback({ kind: "question", text: "queued" });
+    const state = (await (await fetch(`${app.url}/api/state`)).json()) as {
+      listening: boolean;
+      pending: number;
+    };
+    expect(state).toMatchObject({ listening: false, pending: 1 });
+  });
+
+  test("an agent reply is not something the agent is waiting to read", () => {
+    app.addReply({ kind: "question", text: "from the agent" });
+    expect(app.pendingFeedback()).toBe(0);
+  });
+});
+
 describe("submissions", () => {
   const post = (body: unknown) =>
     fetch(`${app.url}/api/feedback`, {

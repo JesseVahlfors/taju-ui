@@ -104,8 +104,13 @@ export interface LumenServer {
   waitForFeedback(timeoutMs: number): Promise<FeedbackItem[]>;
   /** Number of user feedback items not yet consumed by the agent. */
   pendingFeedback(): number;
+  /** Whether an agent is blocked in await_feedback right now. */
+  isListening(): boolean;
   stop(): void;
 }
+
+/** Who is at the other end of the canvas, for the browser to show honestly. */
+export type Presence = { listening: boolean; pending: number };
 
 export function createServer(
   opts: { port?: number; host?: string; statePath?: string | null } = {},
@@ -170,7 +175,7 @@ export function createServer(
 
       // --- REST API ----------------------------------------------------------
       if (path === "/api/state") {
-        return json({ canvases: listCanvases(), feedback });
+        return json({ canvases: listCanvases(), feedback, ...presence() });
       }
       if (path === "/api/prompt") {
         return new Response(guide(), {
@@ -319,7 +324,14 @@ export function createServer(
     websocket: {
       open(ws) {
         ws.subscribe("doc");
-        ws.send(JSON.stringify({ type: "init", canvases: listCanvases(), feedback }));
+        ws.send(
+          JSON.stringify({
+            type: "init",
+            canvases: listCanvases(),
+            feedback,
+            ...presence(),
+          }),
+        );
       },
       message() {
         /* clients don't send anything meaningful yet */
@@ -332,6 +344,23 @@ export function createServer(
 
   function publicUrl(): string {
     return `http://${host}:${server.port}`;
+  }
+
+  function pendingCount(): number {
+    return feedback.slice(consumed).filter((f) => f.author === "user").length;
+  }
+
+  function presence(): Presence {
+    return { listening: waiters.length > 0, pending: pendingCount() };
+  }
+
+  /**
+   * lumen cannot push to the agent — it only answers when it calls
+   * await_feedback. Telling the browser whether anyone is listening is what
+   * keeps the Ask bar from lying about where a message just went.
+   */
+  function broadcastPresence(): void {
+    server.publish("doc", JSON.stringify({ type: "presence", ...presence() }));
   }
 
   function listCanvases(): Canvas[] {
@@ -467,6 +496,8 @@ export function createServer(
       if (consumed > 0) consumed -= 1;
     }
     server.publish("doc", JSON.stringify({ type: "feedback", item }));
+    // The unread count just moved, so the Ask bar needs to hear about it.
+    broadcastPresence();
     saver.schedule();
     return item;
   }
@@ -487,18 +518,25 @@ export function createServer(
 
   function waitForFeedback(timeoutMs: number): Promise<FeedbackItem[]> {
     const pending = takePending();
-    if (pending.length) return Promise.resolve(pending);
+    if (pending.length) {
+      broadcastPresence();
+      return Promise.resolve(pending);
+    }
     return new Promise((resolve) => {
       const w = (items: FeedbackItem[]) => {
         clearTimeout(timer);
         resolve(items);
+        // The agent has its answer and has stopped listening.
+        broadcastPresence();
       };
       const timer = setTimeout(() => {
         const i = waiters.indexOf(w);
         if (i >= 0) waiters.splice(i, 1);
         resolve([]);
+        broadcastPresence();
       }, timeoutMs);
       waiters.push(w);
+      broadcastPresence();
     });
   }
 
@@ -515,8 +553,8 @@ export function createServer(
     addReply,
     getFeedback: (id: string) => feedback.find((f) => f.id === id),
     waitForFeedback,
-    pendingFeedback: () =>
-      feedback.slice(consumed).filter((f) => f.author === "user").length,
+    pendingFeedback: pendingCount,
+    isListening: () => waiters.length > 0,
     stop: () => {
       saver.flush();
       server.stop(true);

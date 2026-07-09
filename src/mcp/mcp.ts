@@ -218,7 +218,32 @@ export async function runMcp(opts: { host?: string } = {}) {
     ],
   }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  /**
+   * lumen has no way to push a message to the agent: the human's questions sit
+   * in a queue until the agent happens to call await_feedback. If the agent's
+   * turn has ended, that never happens and the question is silently lost. So
+   * every other tool result carries the unread count — whatever the agent does
+   * next, it finds out someone is waiting.
+   */
+  function withUnread(toolName: string, result: any) {
+    const n = app.pendingFeedback();
+    if (!n || toolName === "await_feedback") return result;
+    const plural = n === 1 ? "message" : "messages";
+    result.content = [
+      ...(result.content ?? []),
+      {
+        type: "text",
+        text:
+          `\n⚠️ ${n} unread ${plural} from the human ${n === 1 ? "is" : "are"} waiting. ` +
+          "Call await_feedback now to read and answer — lumen cannot deliver them to you on its own.",
+      },
+    ];
+    return result;
+  }
+
+  const handleTool = async (req: {
+    params: { name: string; arguments?: unknown };
+  }): Promise<any> => {
     const { name, arguments: args } = req.params;
 
     if (name === "get_ui_guide") {
@@ -452,6 +477,13 @@ export async function runMcp(opts: { host?: string } = {}) {
       }
       const warnings = validate(ui);
       let text = `Rendered (seq ${doc.seq}) on canvas "${canvasId}" at ${app.url} — the browser view updated live.`;
+      // A form or a choice is a question. Ending the turn here would leave the
+      // human clicking a button nobody is listening for.
+      if (/\b(Form|Choice)\s*\(/.test(ui)) {
+        text +=
+          "\n\nThis view asks the human for input. Call await_feedback now — their answers " +
+          "only reach you while you are waiting on it.";
+      }
       if (warnings.length) {
         text +=
           "\n\nValidation warnings (the view still rendered what it could — fix these for a clean result):\n- " +
@@ -464,7 +496,11 @@ export async function runMcp(opts: { host?: string } = {}) {
       isError: true,
       content: [{ type: "text", text: `Unknown tool: ${name}` }],
     };
-  });
+  };
+
+  server.setRequestHandler(CallToolRequestSchema, async (req) =>
+    withUnread(req.params.name, await handleTool(req)),
+  );
 
   await server.connect(new StdioServerTransport());
   logInfo("MCP server ready on stdio");
