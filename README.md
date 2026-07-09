@@ -145,7 +145,8 @@ body = Markdown("Revenue growth is **accelerating**.")
 `BarChart`, `LineChart` and `AreaChart` also take a `series` array to plot
 several series at once (bars group, or stack with `stacked`). `Table` cells may
 be strings, numbers, or `{ text, tone }` pills, with per-column `align` and an
-optional `sortable` header.
+optional `sortable` header and a `pageSize` that pages long tables. Sorting
+spans the whole table, not the visible page.
 
 Run `lumen prompt` (or the `get_ui_guide` tool) to print the authoritative,
 always-in-sync catalog. Component families:

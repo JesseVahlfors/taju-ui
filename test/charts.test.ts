@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { toSeries } from "../src/lib/charts";
-import { compareCells } from "../src/lib/components";
+import { compareCells, paginate } from "../src/lib/components";
 
 describe("toSeries", () => {
   test("wraps a single data array as one unnamed series", () => {
@@ -45,5 +45,43 @@ describe("compareCells", () => {
   test("compares badge cells by their text", () => {
     expect(compareCells({ text: "3" }, { text: "20" })).toBeLessThan(0);
     expect(compareCells({ text: "failed", tone: "danger" }, "passed")).toBeLessThan(0);
+  });
+});
+
+describe("paginate", () => {
+  const rows = Array.from({ length: 7 }, (_, i) => [String(i)]);
+
+  test("without a pageSize every row is one page", () => {
+    const p = paginate(rows, 1, undefined);
+    expect(p).toMatchObject({ pages: 1, from: 1, to: 7, total: 7 });
+    expect(p.rows).toHaveLength(7);
+  });
+
+  test("a pageSize at or above the row count does not page", () => {
+    expect(paginate(rows, 1, 7).pages).toBe(1);
+    expect(paginate(rows, 1, 99).pages).toBe(1);
+  });
+
+  test("slices into pages and reports the visible range", () => {
+    expect(paginate(rows, 1, 3)).toMatchObject({ page: 1, pages: 3, from: 1, to: 3 });
+    expect(paginate(rows, 2, 3).rows.flat()).toEqual(["3", "4", "5"]);
+    // The last page is short, and `to` must not run past the end.
+    expect(paginate(rows, 3, 3)).toMatchObject({ from: 7, to: 7 });
+    expect(paginate(rows, 3, 3).rows.flat()).toEqual(["6"]);
+  });
+
+  // Rows shrink under a stale page whenever the agent re-renders with less data;
+  // an empty last page reads as a broken table.
+  test("clamps a page that has fallen out of range", () => {
+    expect(paginate(rows, 99, 3).page).toBe(3);
+    expect(paginate(rows, 99, 3).rows).toHaveLength(1);
+    expect(paginate(rows, 0, 3).page).toBe(1);
+    expect(paginate(rows, -5, 3).page).toBe(1);
+  });
+
+  test("degenerate inputs never produce an empty view of a non-empty table", () => {
+    expect(paginate(rows, 1, 0).rows).toHaveLength(7);
+    expect(paginate(rows, 1, -3).rows).toHaveLength(7);
+    expect(paginate([], 1, 5)).toMatchObject({ from: 0, to: 0, total: 0, pages: 1 });
   });
 });

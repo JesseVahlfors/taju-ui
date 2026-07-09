@@ -435,10 +435,47 @@ export function compareCells(a: Cell, b: Cell): number {
   return ta.localeCompare(tb);
 }
 
+export type Page = {
+  /** The rows to render for this page. */
+  rows: Cell[][];
+  /** The requested page, clamped into range. 1-based. */
+  page: number;
+  pages: number;
+  /** 1-based inclusive row range, for the "x–y of z" caption. */
+  from: number;
+  to: number;
+  total: number;
+};
+
+/**
+ * Slice already-sorted rows into a page. Sorting must span the whole table, not
+ * the visible page, or paging through a sorted column shows nonsense.
+ *
+ * `page` is clamped rather than trusted: rows can shrink under a stale page
+ * when the agent re-renders, and an empty last page reads as a broken table.
+ */
+export function paginate(rows: Cell[][], page: number, pageSize?: number): Page {
+  const total = rows.length;
+  if (!pageSize || pageSize <= 0 || total <= pageSize) {
+    return { rows, page: 1, pages: 1, from: total ? 1 : 0, to: total, total };
+  }
+  const pages = Math.ceil(total / pageSize);
+  const clamped = Math.min(Math.max(1, Math.floor(page)), pages);
+  const start = (clamped - 1) * pageSize;
+  return {
+    rows: rows.slice(start, start + pageSize),
+    page: clamped,
+    pages,
+    from: start + 1,
+    to: Math.min(start + pageSize, total),
+    total,
+  };
+}
+
 const Table = defineComponent({
   name: "Table",
   description:
-    "A data table. `columns` is an array of header strings; `rows` is an array of row arrays. A cell is a string, a number, or { text, tone } to render a coloured pill (neutral|info|success|warning|danger). `align` sets per-column alignment; `sortable` lets the human click a header to sort.",
+    "A data table. `columns` is an array of header strings; `rows` is an array of row arrays. A cell is a string, a number, or { text, tone } to render a coloured pill (neutral|info|success|warning|danger). `align` sets per-column alignment; `sortable` lets the human click a header to sort; `pageSize` pages long tables instead of rendering hundreds of rows at once.",
   props: z.object({
     columns: z.array(z.string()).describe("Header cells"),
     rows: z.array(z.array(tableCell)).describe("Row cells"),
@@ -447,11 +484,16 @@ const Table = defineComponent({
       .optional()
       .describe("Per-column alignment; use right for numbers"),
     sortable: z.boolean().optional(),
+    pageSize: z
+      .number()
+      .optional()
+      .describe("Rows per page; omit to show every row at once"),
   }),
   component: ({ props }: R) => {
     const columns: string[] = props.columns ?? [];
     const rows: Cell[][] = props.rows ?? [];
     const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
+    const [page, setPage] = useState(1);
 
     const sorted = React.useMemo(() => {
       if (!sort) return rows;
@@ -459,6 +501,9 @@ const Table = defineComponent({
         (a, b) => compareCells(a[sort.col] ?? "", b[sort.col] ?? "") * sort.dir,
       );
     }, [rows, sort]);
+
+    const view = paginate(sorted, page, props.pageSize);
+    const paged = view.pages > 1;
 
     const alignOf = (i: number) => {
       const a = props.align?.[i];
@@ -469,10 +514,13 @@ const Table = defineComponent({
           : "text-left";
     };
 
-    const toggle = (i: number) =>
+    const toggle = (i: number) => {
       setSort((s) =>
         s?.col === i ? (s.dir === 1 ? { col: i, dir: -1 } : null) : { col: i, dir: 1 },
       );
+      // Re-sorting reorders every row, so the old page number means nothing.
+      setPage(1);
+    };
 
     return (
       <div className="overflow-x-auto rounded-xl border border-black/10 dark:border-white/10">
@@ -511,7 +559,7 @@ const Table = defineComponent({
             </tr>
           </thead>
           <tbody className="divide-y divide-black/5 dark:divide-white/5">
-            {sorted.map((row: Cell[], ri: number) => (
+            {view.rows.map((row: Cell[], ri: number) => (
               <tr
                 key={ri}
                 className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40"
@@ -540,10 +588,63 @@ const Table = defineComponent({
             ))}
           </tbody>
         </table>
+        {paged && (
+          <div
+            data-lumen-input
+            className="flex items-center justify-between gap-3 border-t border-black/5 bg-slate-50/60 px-4 py-2 text-xs dark:border-white/10 dark:bg-slate-800/40"
+          >
+            <span className="tabular-nums text-slate-500 dark:text-slate-400">
+              {view.from}–{view.to} of {view.total}
+            </span>
+            <div className="flex items-center gap-1">
+              <PageButton
+                disabled={view.page === 1}
+                onClick={() => setPage(view.page - 1)}
+                label="Previous page"
+              >
+                ‹ Prev
+              </PageButton>
+              <span className="px-2 tabular-nums text-slate-500 dark:text-slate-400">
+                {view.page} / {view.pages}
+              </span>
+              <PageButton
+                disabled={view.page === view.pages}
+                onClick={() => setPage(view.page + 1)}
+                label="Next page"
+              >
+                Next ›
+              </PageButton>
+            </div>
+          </div>
+        )}
       </div>
     );
   },
 });
+
+function PageButton({
+  disabled,
+  onClick,
+  label,
+  children,
+}: {
+  disabled: boolean;
+  onClick: () => void;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="rounded-md px-2 py-1 font-medium text-slate-600 hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent dark:text-slate-300 dark:hover:bg-white/10"
+    >
+      {children}
+    </button>
+  );
+}
 
 const KeyValue = defineComponent({
   name: "KeyValue",
