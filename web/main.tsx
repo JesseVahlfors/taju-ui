@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Renderer } from "@openuidev/react-lang";
 import { webLibrary } from "./webLibrary";
 import { AnnotateProvider, CommentPopover, type AnnotateCtx } from "./annotate";
+import { SubmitProvider, type SubmitFn } from "@lib/inputs";
 import type { Canvas, Feedback, RenderDoc } from "./types";
 import "./styles.css";
 
@@ -114,7 +115,9 @@ function parseStatements(ui: string): Record<string, string> {
 
 export type PartDiff = { before: string | null; after: string; seq: number };
 
-function postFeedback(body: Partial<Feedback> & { kind: string; text: string }) {
+function postFeedback(
+  body: Partial<Feedback> & { kind: Feedback["kind"]; text: string },
+) {
   return fetch("/api/feedback", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -389,10 +392,12 @@ function App() {
   // Comment threads are keyed by part id, not render seq — an annotation on a
   // part persists across re-renders (Notion-style), so a user comment and the
   // agent's reply (posted against a later render) stay in the same thread.
+  // Form/Choice submissions are page-level events like an overall question, so
+  // they share the Ask log rather than hiding inside a part's comment thread.
   const questions = useMemo(
     () =>
       canvasFeedback
-        .filter((f) => f.kind === "question")
+        .filter((f) => f.kind === "question" || f.kind === "submit")
         .sort((a, b) => a.ts - b.ts),
     [canvasFeedback],
   );
@@ -501,6 +506,25 @@ function App() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
+  // Values a Form/Choice collected, on their way to the agent. Only the live
+  // render can submit — a form in the history rail is a record, not an input.
+  const isLatest = !!shown && shown.seq === activeCanvas?.current?.seq;
+  const submitData = useCallback<SubmitFn>(
+    async ({ data, summary, statementId }) => {
+      await postFeedback({
+        kind: "submit",
+        text: summary,
+        canvasId: canvasId ?? undefined,
+        statementId: statementId ?? null,
+        label: statementId ? (labels[statementId] ?? statementId) : null,
+        seq: shown?.seq ?? null,
+        data,
+      });
+      showFlash("Sent to the agent");
+    },
+    [canvasId, labels, shown?.seq],
+  );
+
   const clear = () => post("/api/clear", { canvas: canvasId }).catch(() => {});
   const forkCanvas = async () => {
     if (!canvasId) return;
@@ -664,22 +688,24 @@ function App() {
             <main className="min-h-0 flex-1 overflow-y-auto">
               <div className="@container mx-auto min-h-full w-full max-w-5xl p-6 md:p-10">
                 {shown ? (
-                  <Renderer
-                    key={shown.seq}
-                    response={shown.ui}
-                    library={webLibrary}
-                    onError={(errs) =>
-                      setErrors(
-                        (errs ?? [])
-                          .filter(
-                            (e: any) =>
-                              e.code === "unknown-component" ||
-                              e.code === "missing-required",
-                          )
-                          .map((e: any) => e.message ?? String(e.code)),
-                      )
-                    }
-                  />
+                  <SubmitProvider value={isLatest ? submitData : null}>
+                    <Renderer
+                      key={shown.seq}
+                      response={shown.ui}
+                      library={webLibrary}
+                      onError={(errs) =>
+                        setErrors(
+                          (errs ?? [])
+                            .filter(
+                              (e: any) =>
+                                e.code === "unknown-component" ||
+                                e.code === "missing-required",
+                            )
+                            .map((e: any) => e.message ?? String(e.code)),
+                        )
+                      }
+                    />
+                  </SubmitProvider>
                 ) : (
                   <EmptyState />
                 )}

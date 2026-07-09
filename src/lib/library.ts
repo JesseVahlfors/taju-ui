@@ -27,6 +27,15 @@ d = { label: "Email", value: 900 }
 tbl = Table(["Source", "Sessions", "Conv %"], [row1, row2])
 row1 = ["Search", "4,200", "3.1%"]
 row2 = ["Social", "3,100", "1.8%"]`,
+  `root = Page("Deploy to production?", [warn, pick])
+warn = Alert("This will restart 3 services.", "warning", "Heads up")
+pick = Choice([yes, no], "Ready to ship?", "approved")
+yes = { label: "Deploy", value: "true", tone: "primary" }
+no = { label: "Hold", value: "false", tone: "danger" }`,
+  `root = Form([who, env, notes], "Create environment", "New environment")
+who = TextInput("owner", "Owner", "you@example.com")
+env = Select("region", ["us-east-1", "eu-west-1"], "Region")
+notes = Textarea("notes", "Anything else?", "optional", "", 3)`,
 ];
 
 /**
@@ -47,6 +56,11 @@ export function guide(): string {
       "Reference other statements by their identifier; define each identifier on its own line.",
       "Object literals use { key: value }; arrays use [a, b, c].",
       "Positional arguments map to props in the order shown in each component signature.",
+      "To ASK the human something, render input components instead of writing a question in prose: " +
+        "`Choice` for a decision (approve/reject, pick one) and `Form` wrapping " +
+        "TextInput/Textarea/Select/Checkbox/RadioGroup/Slider fields for several answers at once. " +
+        "When the human submits, their answers reach you through `await_feedback` as structured " +
+        "`data`, keyed by each field's `name`. Fields only submit if they are inside a `Form`.",
     ],
     examples: EXAMPLES,
   });

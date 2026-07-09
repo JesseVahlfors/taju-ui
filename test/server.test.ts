@@ -116,3 +116,67 @@ describe("feedback", () => {
     expect(await app.waitForFeedback(20)).toEqual([]);
   });
 });
+
+describe("submissions", () => {
+  const post = (body: unknown) =>
+    fetch(`${app.url}/api/feedback`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  test("a submit reaches the agent with its structured data intact", async () => {
+    const res = await post({
+      kind: "submit",
+      text: "Submitted — region: eu-west-1",
+      statementId: "cfg",
+      data: { region: "eu-west-1", replicas: 3, canary: true },
+    });
+    expect(res.status).toBe(200);
+
+    const [item] = await app.waitForFeedback(10);
+    expect(item!.kind).toBe("submit");
+    expect(item!.statementId).toBe("cfg");
+    expect(item!.data).toEqual({ region: "eu-west-1", replicas: 3, canary: true });
+  });
+
+  test("a submit without text is summarized from its data", async () => {
+    await post({ kind: "submit", data: { approved: "true" } });
+    const [item] = await app.waitForFeedback(10);
+    expect(item!.text).toBe('Submitted — approved: "true"');
+  });
+
+  test("data is ignored on a question, which cannot stand in for text", async () => {
+    const res = await post({ kind: "question", data: { a: 1 } });
+    expect(res.status).toBe(400);
+  });
+
+  test("a reply to a submit lands in the Ask log, not on the form part", async () => {
+    await post({ kind: "submit", statementId: "cfg", data: { ok: true } });
+    const [submitted] = await app.waitForFeedback(10);
+
+    const res = await fetch(`${app.url}/api/reply`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "Deploying now.", replyTo: submitted!.id }),
+    });
+    const { id } = (await res.json()) as { id: string };
+    const reply = app.getFeedback(id)!;
+    expect(reply.author).toBe("agent");
+    expect(reply.statementId).toBeNull();
+    expect(reply.kind).toBe("question");
+  });
+
+  test("a reply to a comment stays anchored to its part", async () => {
+    await post({ kind: "comment", text: "too wide", statementId: "kpis" });
+    const [comment] = await app.waitForFeedback(10);
+
+    const res = await fetch(`${app.url}/api/reply`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "Narrowed it.", replyTo: comment!.id }),
+    });
+    const { id } = (await res.json()) as { id: string };
+    expect(app.getFeedback(id)!.statementId).toBe("kpis");
+  });
+});

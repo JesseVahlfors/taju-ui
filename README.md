@@ -98,6 +98,34 @@ The agent receives feedback via **`await_feedback`** (long-polls until the user 
 render_ui  →  (user asks / comments)  →  await_feedback  →  reply_feedback and/or render_ui  →  …
 ```
 
+### Asking with UI, not prose — inputs that come back as data
+
+The agent can also **ask a question by rendering it**. `Choice` is a row of buttons
+that post their value the moment they're clicked; `Form` wraps `TextInput`,
+`Textarea`, `Select`, `Checkbox`, `RadioGroup` and `Slider` fields and posts them
+all on submit.
+
+```
+root = Page("Deploy review", [pick, cfg])
+pick = Choice([yes, no], "Ship it?", "approved")
+yes = { label: "Deploy", value: "true", tone: "primary" }
+no  = { label: "Hold",   value: "false", tone: "danger" }
+cfg = Form([region, replicas], "Create", "Environment")
+region = Select("region", ["us-east-1", "eu-west-1"], "Region")
+replicas = Slider("replicas", "Replicas", 1, 9, 1, 3)
+```
+
+The human's answers arrive at `await_feedback` as structured `data`, keyed by each
+field's `name` — no parsing of prose:
+
+```json
+{ "approved": "true" }
+{ "region": "eu-west-1", "replicas": 3 }
+```
+
+Fields only submit from inside a `Form`, and only the live render accepts input —
+a form scrolled back to in the history rail is a record, not an input.
+
 ---
 
 ## The language (OpenUI Lang)
@@ -126,6 +154,7 @@ always-in-sync catalog. Component families:
 | **Interactive** | `Button` `Link` `Tabs` `Accordion` |
 | **Charts** | `BarChart` `LineChart` `Donut` |
 | **Media** | `Image` `Avatar` |
+| **Input** | `Form` `TextInput` `Textarea` `Select` `Checkbox` `RadioGroup` `Slider` `Choice` |
 
 ---
 

@@ -63,11 +63,18 @@ export function Annotatable({
         ? "ring-1 ring-emerald-300/70 bg-emerald-50/40 dark:bg-emerald-400/[0.06] dark:ring-emerald-400/25"
         : "hover:bg-black/[0.03] dark:hover:bg-white/[0.05]";
 
+  // A just-rendered part is wrapped to show its ✨ diff badge even outside
+  // comment mode — so a click there must still reach a form field underneath.
+  // In comment mode, commenting wins: that is what the mode is for.
+  const isInput = (e: React.MouseEvent) =>
+    !c.mode && !!(e.target as HTMLElement | null)?.closest?.("[data-lumen-input]");
+
   return (
     <div
       ref={ref}
       className={`lumen-part group/annot relative cursor-pointer rounded-lg transition-colors ${ring}`}
       onClick={(e) => {
+        if (isInput(e)) return;
         e.stopPropagation();
         if (ref.current) c.toggle(statementId, ref.current);
       }}

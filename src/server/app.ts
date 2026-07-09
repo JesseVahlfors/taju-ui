@@ -20,7 +20,8 @@ export type Canvas = {
   createdAt: number;
 };
 
-export type FeedbackKind = "question" | "comment";
+/** "submit" carries structured `data` from a Form/Choice the agent rendered. */
+export type FeedbackKind = "question" | "comment" | "submit";
 
 /** Who authored a message in the thread. */
 export type Author = "user" | "agent";
@@ -31,11 +32,11 @@ export type FeedbackItem = {
   /** "user" for browser messages, "agent" for replies posted back by the agent. */
   author: Author;
   kind: FeedbackKind;
-  /** The message text. */
+  /** The message text. For "submit", a human-readable summary of `data`. */
   text: string;
   /** The canvas this message belongs to. */
   canvasId: string;
-  /** For "comment": the statement id of the part being commented on. */
+  /** For "comment"/"submit": the statement id of the part it came from. */
   statementId: string | null;
   /** A human label for that part (e.g. "kpis · Grid"). */
   label: string | null;
@@ -43,6 +44,8 @@ export type FeedbackItem = {
   seq: number | null;
   /** For agent replies: the id of the user message this answers. */
   replyTo: string | null;
+  /** For "submit": the field values the human entered, keyed by field name. */
+  data: Record<string, unknown> | null;
   ts: number;
 };
 
@@ -55,7 +58,14 @@ export type FeedbackInput = {
   label?: string | null;
   seq?: number | null;
   replyTo?: string | null;
+  data?: Record<string, unknown> | null;
 };
+
+/** A one-line rendering of submitted fields, for the browser's Ask log. */
+export function summarize(data: Record<string, unknown>): string {
+  const parts = Object.entries(data).map(([k, v]) => `${k}: ${JSON.stringify(v)}`);
+  return parts.length ? `Submitted — ${parts.join(", ")}` : "Submitted an empty form";
+}
 
 const DIST_DIR = fileURLToPath(new URL("../../dist", import.meta.url));
 const HISTORY_CAP = 50;
@@ -170,17 +180,26 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
       }
       if (path === "/api/feedback" && req.method === "POST") {
         const body = (await req.json().catch(() => ({}))) as FeedbackInput;
-        if (!body.text || typeof body.text !== "string" || !body.text.trim()) {
+        const kind: FeedbackKind =
+          body.kind === "comment" || body.kind === "submit" ? body.kind : "question";
+        const data =
+          kind === "submit" && body.data && typeof body.data === "object"
+            ? body.data
+            : null;
+        // A submit is fully described by its data, so let it stand in for text.
+        const text = body.text?.trim() || (data ? summarize(data) : "");
+        if (!text) {
           return json({ ok: false, error: "Missing 'text'" }, 400);
         }
         const item = addFeedback({
-          kind: body.kind === "comment" ? "comment" : "question",
-          text: body.text,
+          kind,
+          text,
           canvasId: body.canvasId ?? null,
           statementId: body.statementId ?? null,
           label: body.label ?? null,
           seq: body.seq ?? null,
           replyTo: body.replyTo ?? null,
+          data,
         });
         return json({ ok: true, id: item.id });
       }
@@ -190,11 +209,13 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
           return json({ ok: false, error: "Missing 'text'" }, 400);
         }
         // A reply inherits its target part / canvas from the message it answers,
-        // unless overridden explicitly.
+        // unless overridden explicitly. Only a comment anchors a reply to a part;
+        // a submit is page-level, so its reply belongs in the Ask log.
         const target = body.replyTo
           ? feedback.find((f) => f.id === body.replyTo)
           : undefined;
-        const statementId = body.statementId ?? target?.statementId ?? null;
+        const statementId =
+          body.statementId ?? (target?.kind === "comment" ? target.statementId : null);
         const item = addReply({
           kind: statementId ? "comment" : "question",
           text: body.text,
@@ -361,6 +382,7 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
       label: input.label ?? null,
       seq: input.seq ?? current(input.canvasId)?.seq ?? null,
       replyTo: input.replyTo ?? null,
+      data: input.data ?? null,
       ts: Date.now(),
     };
     feedback.push(item);

@@ -35,7 +35,10 @@ export async function runMcp(opts: { host?: string } = {}) {
           'Renders go to the "main" canvas unless you pass a `canvas` name — use ' +
           "multiple canvases (browser tabs) to keep alternatives side by side, e.g. when " +
           "branching from a comment. After rendering, the user can ask a question or comment " +
-          "on a part of the view — call await_feedback to receive those replies.",
+          "on a part of the view — call await_feedback to receive those replies. " +
+          "To ask the human for a decision or some input, render a `Choice` or a `Form` of " +
+          "fields rather than asking in prose: their answers come back through await_feedback " +
+          "as structured data.",
         inputSchema: {
           type: "object",
           properties: {
@@ -126,8 +129,10 @@ export async function runMcp(opts: { host?: string } = {}) {
         name: "await_feedback",
         description:
           "Wait for the human to reply from the browser and return their messages. " +
-          "They can ask an overall question about the view, or leave a comment on a " +
-          "specific part (identified by its statement id). Call this after render_ui " +
+          "They can ask an overall question about the view, leave a comment on a " +
+          "specific part (identified by its statement id), or submit a Form/Choice you " +
+          "rendered — a submission arrives with a `data` object holding the exact field " +
+          "values, keyed by each field's `name`. Call this after render_ui " +
           "when you want to act on the user's response — it blocks until they reply " +
           "or the timeout elapses. Returns immediately if messages are already pending. " +
           "Each message includes a `message_id`; pass it to reply_feedback to answer " +
@@ -278,12 +283,17 @@ export async function runMcp(opts: { host?: string } = {}) {
       }
       const lines = items.map((f) => {
         const part =
-          f.kind === "comment" && f.label
-            ? `comment on part "${f.statementId}" — ${f.label}`
-            : f.kind === "comment" && f.statementId
-              ? `comment on part "${f.statementId}"`
-              : "overall question";
+          f.kind === "submit"
+            ? `form/choice submission${f.statementId ? ` from part "${f.statementId}"` : ""}`
+            : f.kind === "comment" && f.label
+              ? `comment on part "${f.statementId}" — ${f.label}`
+              : f.kind === "comment" && f.statementId
+                ? `comment on part "${f.statementId}"`
+                : "overall question";
         const where = ` (${part}, canvas "${f.canvasId}")`;
+        // A submit's payload is the point of the message — hand the agent the
+        // exact field values rather than the prose summary.
+        const data = f.data ? `\n    data: ${JSON.stringify(f.data)}` : "";
         // Surface explicit threading: if this follows up on one of the agent's
         // own replies, quote what it is answering so the agent keeps context.
         const parent = f.replyTo ? app.getFeedback(f.replyTo) : undefined;
@@ -291,7 +301,7 @@ export async function runMcp(opts: { host?: string } = {}) {
           parent && parent.author === "agent"
             ? `\n    ↪ following up on your reply: "${parent.text}"`
             : "";
-        return `- [${f.id}] ${f.text}${where}${follow}`;
+        return `- [${f.id}] ${f.text}${where}${data}${follow}`;
       });
       return {
         content: [
@@ -321,7 +331,9 @@ export async function runMcp(opts: { host?: string } = {}) {
       const explicitSid = (args as any)?.statement_id
         ? String((args as any).statement_id)
         : null;
-      const statementId = explicitSid ?? target?.statementId ?? null;
+      // Only a comment anchors a reply to a part; a submit is page-level.
+      const statementId =
+        explicitSid ?? (target?.kind === "comment" ? target.statementId : null);
       const item = app.addReply({
         kind: statementId ? "comment" : "question",
         text,

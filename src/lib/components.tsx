@@ -3,6 +3,7 @@ import { z } from "zod";
 import { defineComponent } from "@openuidev/react-lang";
 import { Markdown } from "./markdown";
 import { BarChart, LineChart, Donut } from "./charts";
+import { INPUT_COMPONENTS, INPUT_COMPONENT_NAMES } from "./inputs";
 
 // Every component renderer receives { props, renderNode, statementId }.
 // `props` are the named props mapped from OpenUI Lang positional args, and
@@ -829,6 +830,7 @@ export const COMPONENTS = [
   DonutC,
   Image,
   Avatar,
+  ...INPUT_COMPONENTS,
 ];
 
 export const COMPONENT_GROUPS = [
@@ -839,4 +841,5 @@ export const COMPONENT_GROUPS = [
   { name: "Interactive", components: ["Button", "Link", "Tabs", "Accordion"] },
   { name: "Charts", components: ["BarChart", "LineChart", "Donut"] },
   { name: "Media", components: ["Image", "Avatar"] },
+  { name: "Input (sends data back to you)", components: INPUT_COMPONENT_NAMES },
 ];

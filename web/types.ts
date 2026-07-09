@@ -17,12 +17,14 @@ export type Canvas = {
 export type Feedback = {
   id: string;
   author: "user" | "agent";
-  kind: "question" | "comment";
+  kind: "question" | "comment" | "submit";
   text: string;
   canvasId: string;
   statementId: string | null;
   label: string | null;
   seq: number | null;
   replyTo: string | null;
+  /** For "submit": the field values the human entered, keyed by field name. */
+  data: Record<string, unknown> | null;
   ts: number;
 };
