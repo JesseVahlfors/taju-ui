@@ -489,16 +489,14 @@ const Progress = defineComponent({
     const pct = Math.max(0, Math.min(100, (props.value / max) * 100));
     return (
       <div>
-        {(props.label || true) && (
-          <div className="mb-1 flex justify-between text-sm">
-            <span className="text-slate-600 dark:text-slate-300">
-              {props.label ?? ""}
-            </span>
-            <span className="tabular-nums text-slate-500 dark:text-slate-400">
-              {Math.round(pct)}%
-            </span>
-          </div>
-        )}
+        <div className="mb-1 flex justify-between text-sm">
+          <span className="text-slate-600 dark:text-slate-300">
+            {props.label ?? ""}
+          </span>
+          <span className="tabular-nums text-slate-500 dark:text-slate-400">
+            {Math.round(pct)}%
+          </span>
+        </div>
         <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
           <div
             className="h-full rounded-full bg-indigo-500 transition-all"

@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createServer, DEFAULT_CANVAS, type LumenServer } from "../src/server/app";
+
+let app: LumenServer;
+
+// Port 0 lets the OS pick a free port, so tests never collide with a running lumen.
+beforeEach(() => {
+  app = createServer({ port: 0 });
+});
+afterEach(() => app.stop());
+
+describe("canvases", () => {
+  test("render creates the default canvas and becomes its current view", () => {
+    const { doc, canvasId } = app.render("root = Page()", "first", null);
+    expect(canvasId).toBe(DEFAULT_CANVAS);
+    expect(app.current()).toEqual(doc);
+    expect(app.listCanvases()).toHaveLength(1);
+  });
+
+  test("an unknown canvas name creates a new canvas", () => {
+    app.render("root = Page()", null, null);
+    app.render("root = Card()", null, "scratch");
+    expect(app.listCanvases().map((c) => c.id)).toEqual([DEFAULT_CANVAS, "scratch"]);
+    expect(app.current("scratch")?.ui).toBe("root = Card()");
+    expect(app.current()?.ui).toBe("root = Page()");
+  });
+
+  test("seq is global and monotonic across canvases", () => {
+    const a = app.render("root = Page()", null, null).doc;
+    const b = app.render("root = Page()", null, "other").doc;
+    expect(b.seq).toBe(a.seq + 1);
+  });
+
+  test("history keeps past renders newest-first", () => {
+    app.render("one", null, null);
+    app.render("two", null, null);
+    expect(app.listCanvases()[0]!.history.map((d) => d.ui)).toEqual(["two", "one"]);
+  });
+
+  test("fork seeds the new canvas with the source's current view", () => {
+    app.render("root = Page()", "orig", null);
+    const forked = app.fork(DEFAULT_CANVAS, null, null);
+    expect(forked.id).toBe("main-2");
+    expect(forked.forkedFrom).toBe(DEFAULT_CANVAS);
+    expect(forked.current?.ui).toBe("root = Page()");
+    // A fork is a copy, not an alias: rendering into it leaves the source alone.
+    app.render("root = Card()", null, forked.id);
+    expect(app.current()?.ui).toBe("root = Page()");
+  });
+
+  test("fork rejects an unknown source and a colliding target", () => {
+    expect(() => app.fork("ghost", null, null)).toThrow(/No such canvas/);
+    app.render("root = Page()", null, null);
+    app.render("root = Page()", null, "taken");
+    expect(() => app.fork(DEFAULT_CANVAS, "taken", null)).toThrow(/already exists/);
+  });
+
+  test("clear empties the current view but keeps history", () => {
+    app.render("root = Page()", null, null);
+    app.clear(null);
+    expect(app.current()).toBeNull();
+    expect(app.listCanvases()[0]!.history).toHaveLength(1);
+  });
+
+  test("closeCanvas removes it and reports whether it existed", () => {
+    app.render("root = Page()", null, "tmp");
+    expect(app.closeCanvas("tmp")).toBe(true);
+    expect(app.closeCanvas("tmp")).toBe(false);
+    expect(app.listCanvases()).toHaveLength(0);
+  });
+});
+
+describe("feedback", () => {
+  test("user messages are handed to the agent exactly once", async () => {
+    app.addFeedback({ kind: "question", text: "why?" });
+    const first = await app.waitForFeedback(10);
+    expect(first.map((f) => f.text)).toEqual(["why?"]);
+    expect(app.pendingFeedback()).toBe(0);
+    expect(await app.waitForFeedback(10)).toEqual([]);
+  });
+
+  test("agent replies are never fed back to the agent", async () => {
+    const q = app.addFeedback({ kind: "question", text: "why?" });
+    await app.waitForFeedback(10);
+    app.addReply({ kind: "question", text: "because", replyTo: q.id });
+    expect(app.pendingFeedback()).toBe(0);
+    expect(await app.waitForFeedback(10)).toEqual([]);
+  });
+
+  test("a comment carries its part and canvas", () => {
+    const item = app.addFeedback({
+      kind: "comment",
+      text: "make this blue",
+      statementId: "kpis",
+      label: "kpis · Grid",
+      canvasId: "scratch",
+    });
+    expect(item.statementId).toBe("kpis");
+    expect(item.canvasId).toBe("scratch");
+    expect(app.getFeedback(item.id)).toEqual(item);
+  });
+
+  test("a message defaults to the default canvas", () => {
+    expect(app.addFeedback({ kind: "question", text: "hi" }).canvasId).toBe(
+      DEFAULT_CANVAS,
+    );
+  });
+
+  test("waitForFeedback resolves as soon as a message arrives", async () => {
+    const pending = app.waitForFeedback(5_000);
+    app.addFeedback({ kind: "question", text: "late" });
+    expect((await pending).map((f) => f.text)).toEqual(["late"]);
+  });
+
+  test("waitForFeedback resolves empty when it times out", async () => {
+    expect(await app.waitForFeedback(20)).toEqual([]);
+  });
+});

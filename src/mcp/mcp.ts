@@ -4,30 +4,9 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { createParser } from "@openuidev/lang-core";
 import { createServer, openBrowser, logInfo, type LumenServer } from "../server/app";
-import { library, guide } from "../lib/library";
-
-// Validate an OpenUI Lang program against the component library and return
-// human-readable warnings the agent can act on (unknown components, missing
-// required props, unresolved references). Rendering is permissive, so these
-// are advisory — but surfacing them lets the agent self-correct.
-function validate(ui: string): string[] {
-  try {
-    const parser = createParser(library.toJSONSchema(), "Page");
-    const result: any = parser.parse(ui);
-    const out: string[] = [];
-    for (const e of result?.meta?.errors ?? []) {
-      out.push(`${e.code ?? "error"}: ${e.message ?? JSON.stringify(e)}`);
-    }
-    for (const ref of result?.meta?.unresolved ?? []) {
-      out.push(`unresolved-reference: '${ref}' is used but never defined`);
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
+import { guide } from "../lib/library";
+import { validate } from "../lib/validate";
 
 export async function runMcp(opts: { host?: string } = {}) {
   const port = Number(process.env.LUMEN_PORT ?? 4123);
@@ -133,7 +112,15 @@ export async function runMcp(opts: { host?: string } = {}) {
       {
         name: "clear_ui",
         description: "Clear the current view in the browser.",
-        inputSchema: { type: "object", properties: {} },
+        inputSchema: {
+          type: "object",
+          properties: {
+            canvas: {
+              type: "string",
+              description: 'Which canvas to clear. Defaults to "main".',
+            },
+          },
+        },
       },
       {
         name: "await_feedback",

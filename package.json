@@ -13,7 +13,8 @@
     "serve": "bun src/cli/lumen.ts serve",
     "mcp": "bun src/cli/lumen.ts mcp",
     "prompt": "bun src/cli/lumen.ts prompt",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
