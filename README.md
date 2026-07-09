@@ -154,6 +154,7 @@ always-in-sync catalog. Component families:
 | **Interactive** | `Button` `Link` `Tabs` `Accordion` |
 | **Charts** | `BarChart` `LineChart` `Donut` |
 | **Media** | `Image` `Avatar` |
+| **Code & change** | `Diff` `FileTree` `Terminal` `Steps` `Checklist` |
 | **Input** | `Form` `TextInput` `Textarea` `Select` `Checkbox` `RadioGroup` `Slider` `Choice` |
 
 ---

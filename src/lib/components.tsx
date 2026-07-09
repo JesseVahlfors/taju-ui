@@ -4,6 +4,8 @@ import { defineComponent } from "@openuidev/react-lang";
 import { Markdown } from "./markdown";
 import { BarChart, LineChart, Donut } from "./charts";
 import { INPUT_COMPONENTS, INPUT_COMPONENT_NAMES } from "./inputs";
+import { CODING_COMPONENTS, CODING_COMPONENT_NAMES } from "./coding";
+import { highlight } from "./highlight";
 
 // Every component renderer receives { props, renderNode, statementId }.
 // `props` are the named props mapped from OpenUI Lang positional args, and
@@ -248,23 +250,63 @@ const MarkdownC = defineComponent({
 
 const Code = defineComponent({
   name: "Code",
-  description: "A monospaced code block with an optional language label.",
+  description:
+    "A syntax-highlighted code block. Set `filename` to head it, `lineNumbers` to number the lines, and `highlightLines` to call out specific lines (1-based).",
   props: z.object({
     code: z.string(),
-    language: z.string().optional(),
+    language: z.string().optional().describe('e.g. "ts", "python"'),
+    filename: z.string().optional(),
+    lineNumbers: z.boolean().optional(),
+    highlightLines: z
+      .array(z.number())
+      .optional()
+      .describe("1-based line numbers to emphasize"),
   }),
-  component: ({ props }: R) => (
-    <div className="overflow-hidden rounded-lg ring-1 ring-white/10">
-      {props.language && (
-        <div className="bg-slate-800 px-4 py-1.5 font-mono text-xs text-slate-400">
-          {props.language}
-        </div>
-      )}
-      <pre className="overflow-x-auto bg-slate-900 p-4 text-sm leading-relaxed text-slate-100">
-        <code className="font-mono">{props.code}</code>
-      </pre>
-    </div>
-  ),
+  component: ({ props }: R) => {
+    const code: string = props.code ?? "";
+    const header = props.filename ?? props.language;
+    const marked = new Set<number>(props.highlightLines ?? []);
+    const lines = code.replace(/\n$/, "").split("\n");
+    const gutter = props.lineNumbers || marked.size > 0;
+
+    return (
+      <div className="overflow-hidden rounded-lg ring-1 ring-white/10">
+        {header && (
+          <div className="flex items-center justify-between bg-slate-800 px-4 py-1.5 font-mono text-xs text-slate-400">
+            <span className="truncate">{header}</span>
+            {props.filename && props.language && (
+              <span className="shrink-0 text-slate-500">{props.language}</span>
+            )}
+          </div>
+        )}
+        <pre className="overflow-x-auto bg-slate-900 py-4 text-sm leading-relaxed text-slate-100">
+          <code className="font-mono">
+            {gutter
+              ? lines.map((line, i) => (
+                  <div
+                    key={i}
+                    className={`flex ${marked.has(i + 1) ? "bg-indigo-500/15" : ""}`}
+                  >
+                    {props.lineNumbers !== false && (
+                      <span className="w-12 shrink-0 select-none pr-4 text-right text-slate-600">
+                        {i + 1}
+                      </span>
+                    )}
+                    <span className="whitespace-pre pr-4">
+                      {highlight(line, props.language)}
+                    </span>
+                  </div>
+                ))
+              : (
+                  <span className="block px-4 whitespace-pre">
+                    {highlight(code, props.language)}
+                  </span>
+                )}
+          </code>
+        </pre>
+      </div>
+    );
+  },
 });
 
 const Badge = defineComponent({
@@ -830,6 +872,7 @@ export const COMPONENTS = [
   DonutC,
   Image,
   Avatar,
+  ...CODING_COMPONENTS,
   ...INPUT_COMPONENTS,
 ];
 
@@ -841,5 +884,6 @@ export const COMPONENT_GROUPS = [
   { name: "Interactive", components: ["Button", "Link", "Tabs", "Accordion"] },
   { name: "Charts", components: ["BarChart", "LineChart", "Donut"] },
   { name: "Media", components: ["Image", "Avatar"] },
+  { name: "Code & change", components: CODING_COMPONENT_NAMES },
   { name: "Input (sends data back to you)", components: INPUT_COMPONENT_NAMES },
 ];
