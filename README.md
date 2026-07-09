@@ -142,6 +142,11 @@ note = Callout([body], "📈", "Takeaway")
 body = Markdown("Revenue growth is **accelerating**.")
 ```
 
+`BarChart`, `LineChart` and `AreaChart` also take a `series` array to plot
+several series at once (bars group, or stack with `stacked`). `Table` cells may
+be strings, numbers, or `{ text, tone }` pills, with per-column `align` and an
+optional `sortable` header.
+
 Run `lumen prompt` (or the `get_ui_guide` tool) to print the authoritative,
 always-in-sync catalog. Component families:
 
@@ -152,7 +157,7 @@ always-in-sync catalog. Component families:
 | **Data** | `Stat` `Table` `KeyValue` `List` `Timeline` `Progress` |
 | **Feedback** | `Alert` `Callout` |
 | **Interactive** | `Button` `Link` `Tabs` `Accordion` |
-| **Charts** | `BarChart` `LineChart` `Donut` |
+| **Charts** | `BarChart` `LineChart` `AreaChart` `Donut` `Sparkline` `Gauge` `Heatmap` |
 | **Media** | `Image` `Avatar` |
 | **Code & change** | `Diff` `FileTree` `Terminal` `Steps` `Checklist` |
 | **Input** | `Form` `TextInput` `Textarea` `Select` `Checkbox` `RadioGroup` `Slider` `Choice` |

@@ -2,7 +2,15 @@ import React, { useState } from "react";
 import { z } from "zod";
 import { defineComponent } from "@openuidev/react-lang";
 import { Markdown } from "./markdown";
-import { BarChart, LineChart, Donut } from "./charts";
+import {
+  AreaChart,
+  BarChart,
+  Donut,
+  Gauge,
+  Heatmap,
+  LineChart,
+  Sparkline,
+} from "./charts";
 import { INPUT_COMPONENTS, INPUT_COMPONENT_NAMES } from "./inputs";
 import { CODING_COMPONENTS, CODING_COMPONENT_NAMES } from "./coding";
 import { highlight } from "./highlight";
@@ -384,49 +392,156 @@ const Stat = defineComponent({
   },
 });
 
+/** A cell is text, a number, or a coloured pill. */
+const tableCell = z.union([
+  z.string(),
+  z.number(),
+  z.object({
+    text: z.string(),
+    tone: z.enum(["neutral", "info", "success", "warning", "danger"]).optional(),
+  }),
+]);
+
+type Cell = string | number | { text: string; tone?: string };
+
+const cellText = (c: Cell): string =>
+  c != null && typeof c === "object" ? c.text : String(c ?? "");
+
+const BADGE_TONES: Record<string, string> = {
+  neutral: "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
+  info: "bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300",
+  success:
+    "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+  warning: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
+  danger: "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300",
+};
+
+/**
+ * Sort numerically when both cells are numbers — "10" must not sort before
+ * "9" in a column of counts. Falls back to a locale compare.
+ */
+export function compareCells(a: Cell, b: Cell): number {
+  const [ta, tb] = [cellText(a), cellText(b)];
+  // Tolerate the formatting agents actually emit: "$1,240", "3.1%", "-12".
+  const numeric = (s: string) => {
+    const stripped = s.replace(/[$,%\s,]/g, "");
+    return stripped !== "" && Number.isFinite(Number(stripped))
+      ? Number(stripped)
+      : null;
+  };
+  const [na, nb] = [numeric(ta), numeric(tb)];
+  if (na !== null && nb !== null) return na - nb;
+  return ta.localeCompare(tb);
+}
+
 const Table = defineComponent({
   name: "Table",
   description:
-    "A data table. `columns` is an array of header strings; `rows` is an array of string arrays (one per row).",
+    "A data table. `columns` is an array of header strings; `rows` is an array of row arrays. A cell is a string, a number, or { text, tone } to render a coloured pill (neutral|info|success|warning|danger). `align` sets per-column alignment; `sortable` lets the human click a header to sort.",
   props: z.object({
     columns: z.array(z.string()).describe("Header cells"),
-    rows: z.array(z.array(z.string())).describe("Row cells"),
+    rows: z.array(z.array(tableCell)).describe("Row cells"),
+    align: z
+      .array(z.enum(["left", "center", "right"]))
+      .optional()
+      .describe("Per-column alignment; use right for numbers"),
+    sortable: z.boolean().optional(),
   }),
-  component: ({ props }: R) => (
-    <div className="overflow-x-auto rounded-xl border border-black/10 dark:border-white/10">
-      <table className="w-full text-left text-sm">
-        <thead className="bg-slate-50 dark:bg-slate-800/60">
-          <tr>
-            {(props.columns ?? []).map((c: string, i: number) => (
-              <th
-                key={i}
-                className="px-4 py-2.5 font-semibold text-slate-700 dark:text-slate-200"
-              >
-                {c}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-black/5 dark:divide-white/5">
-          {(props.rows ?? []).map((row: string[], ri: number) => (
-            <tr
-              key={ri}
-              className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40"
-            >
-              {row.map((cell, ci) => (
-                <td
-                  key={ci}
-                  className="px-4 py-2.5 text-slate-600 dark:text-slate-300"
+  component: ({ props }: R) => {
+    const columns: string[] = props.columns ?? [];
+    const rows: Cell[][] = props.rows ?? [];
+    const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
+
+    const sorted = React.useMemo(() => {
+      if (!sort) return rows;
+      return [...rows].sort(
+        (a, b) => compareCells(a[sort.col] ?? "", b[sort.col] ?? "") * sort.dir,
+      );
+    }, [rows, sort]);
+
+    const alignOf = (i: number) => {
+      const a = props.align?.[i];
+      return a === "right"
+        ? "text-right"
+        : a === "center"
+          ? "text-center"
+          : "text-left";
+    };
+
+    const toggle = (i: number) =>
+      setSort((s) =>
+        s?.col === i ? (s.dir === 1 ? { col: i, dir: -1 } : null) : { col: i, dir: 1 },
+      );
+
+    return (
+      <div className="overflow-x-auto rounded-xl border border-black/10 dark:border-white/10">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-slate-50 dark:bg-slate-800/60">
+            <tr>
+              {columns.map((c: string, i: number) => (
+                <th
+                  key={i}
+                  aria-sort={
+                    sort?.col === i
+                      ? sort.dir === 1
+                        ? "ascending"
+                        : "descending"
+                      : undefined
+                  }
+                  className={`px-4 py-2.5 font-semibold text-slate-700 dark:text-slate-200 ${alignOf(i)}`}
                 >
-                  {cell}
-                </td>
+                  {props.sortable ? (
+                    <button
+                      type="button"
+                      data-lumen-input
+                      onClick={() => toggle(i)}
+                      className="inline-flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400"
+                    >
+                      {c}
+                      <span className="text-xs text-slate-400">
+                        {sort?.col === i ? (sort.dir === 1 ? "▲" : "▼") : "⇅"}
+                      </span>
+                    </button>
+                  ) : (
+                    c
+                  )}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  ),
+          </thead>
+          <tbody className="divide-y divide-black/5 dark:divide-white/5">
+            {sorted.map((row: Cell[], ri: number) => (
+              <tr
+                key={ri}
+                className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40"
+              >
+                {row.map((cell, ci) => (
+                  <td
+                    key={ci}
+                    className={`px-4 py-2.5 text-slate-600 dark:text-slate-300 ${alignOf(ci)} ${
+                      typeof cell === "number" ? "tabular-nums" : ""
+                    }`}
+                  >
+                    {cell != null && typeof cell === "object" ? (
+                      <span
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                          BADGE_TONES[cell.tone ?? "neutral"]
+                        }`}
+                      >
+                        {cell.text}
+                      </span>
+                    ) : (
+                      cell
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  },
 });
 
 const KeyValue = defineComponent({
@@ -740,8 +855,9 @@ const Accordion = defineComponent({
 
 /* ------------------------------------------------------------------ charts */
 
-const chartWrap =
-  (Chart: React.ComponentType<{ data: any[] }>) =>
+/** Every chart sits in the same titled card. */
+const chartCard =
+  (body: (props: any) => React.ReactNode) =>
   ({ props }: R) => (
     <div className="rounded-xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-slate-900">
       {props.title && (
@@ -749,7 +865,7 @@ const chartWrap =
           {props.title}
         </h3>
       )}
-      <Chart data={props.data ?? []} />
+      {body(props)}
     </div>
   );
 
@@ -763,18 +879,56 @@ const chartData = z
   )
   .describe("Array of { label, value, color? } points");
 
+const chartSeries = z
+  .array(
+    z.object({
+      name: z.string().optional().describe("Legend label"),
+      color: z.string().optional(),
+      data: chartData,
+    }),
+  )
+  .optional()
+  .describe(
+    "Several series to compare: array of { name, data, color? }. Pass [] as `data` when you use this.",
+  );
+
 const BarChartC = defineComponent({
   name: "BarChart",
-  description: "A vertical bar chart. `data` is an array of { label, value }.",
-  props: z.object({ data: chartData, title: z.string().optional() }),
-  component: chartWrap(BarChart),
+  description:
+    "A vertical bar chart. `data` is an array of { label, value }. For several series pass `data` as [] and give `series`; set `stacked` to stack them instead of grouping.",
+  props: z.object({
+    data: chartData,
+    title: z.string().optional(),
+    series: chartSeries,
+    stacked: z.boolean().optional(),
+  }),
+  component: chartCard((p) => (
+    <BarChart data={p.data} series={p.series} stacked={p.stacked} />
+  )),
 });
 
 const LineChartC = defineComponent({
   name: "LineChart",
-  description: "A line chart. `data` is an array of { label, value }.",
-  props: z.object({ data: chartData, title: z.string().optional() }),
-  component: chartWrap(LineChart),
+  description:
+    "A line chart. `data` is an array of { label, value }. For several lines pass `data` as [] and give `series`.",
+  props: z.object({
+    data: chartData,
+    title: z.string().optional(),
+    series: chartSeries,
+  }),
+  component: chartCard((p) => <LineChart data={p.data} series={p.series} />),
+});
+
+const AreaChartC = defineComponent({
+  name: "AreaChart",
+  description:
+    "A line chart with the area under it filled. Same data shape as LineChart; good for volumes over time.",
+  props: z.object({
+    data: chartData,
+    title: z.string().optional(),
+    series: chartSeries,
+  }),
+  component: chartCard((p) => <AreaChart data={p.data} series={p.series} />),
 });
 
 const DonutC = defineComponent({
@@ -782,7 +936,75 @@ const DonutC = defineComponent({
   description:
     "A donut/pie chart with a legend. `data` is an array of { label, value }.",
   props: z.object({ data: chartData, title: z.string().optional() }),
-  component: chartWrap(Donut),
+  component: chartCard((p) => <Donut data={p.data ?? []} />),
+});
+
+const SparklineC = defineComponent({
+  name: "Sparkline",
+  description:
+    "A compact metric card: a label, a big value, and a tiny trend line. `values` is an array of plain numbers.",
+  props: z.object({
+    values: z.array(z.number()).describe("The trend, e.g. [3, 5, 4, 9]"),
+    label: z.string().optional(),
+    value: z.string().optional().describe("The headline number, e.g. \"$1.2M\""),
+    color: z.string().optional(),
+  }),
+  component: ({ props }: R) => (
+    <div className="rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-slate-900">
+      {props.label && (
+        <div className="text-sm text-slate-500 dark:text-slate-400">
+          {props.label}
+        </div>
+      )}
+      {props.value && (
+        <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
+          {props.value}
+        </div>
+      )}
+      <div className="mt-2">
+        <Sparkline values={props.values ?? []} color={props.color} />
+      </div>
+    </div>
+  ),
+});
+
+const GaugeC = defineComponent({
+  name: "Gauge",
+  description:
+    "A semicircular gauge showing `value` as a percentage of `max` (default 100). Use for utilisation, coverage, progress toward a target.",
+  props: z.object({
+    value: z.number(),
+    label: z.string().optional(),
+    max: z.number().optional().describe("Default 100"),
+    color: z.string().optional(),
+  }),
+  component: ({ props }: R) => (
+    <div className="flex flex-col items-center rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-slate-900">
+      <Gauge value={props.value} max={props.max} color={props.color} />
+      {props.label && (
+        <div className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          {props.label}
+        </div>
+      )}
+    </div>
+  ),
+});
+
+const HeatmapC = defineComponent({
+  name: "Heatmap",
+  description:
+    "A grid of values shaded by magnitude. `rows` is an array of { label, values: number[] }; `columns` names the columns. Missing cells stay blank rather than reading as zero.",
+  props: z.object({
+    rows: z.array(
+      z.object({
+        label: z.string().optional(),
+        values: z.array(z.number()),
+      }),
+    ),
+    columns: z.array(z.string()).optional(),
+    title: z.string().optional(),
+  }),
+  component: chartCard((p) => <Heatmap rows={p.rows ?? []} columns={p.columns} />),
 });
 
 /* ------------------------------------------------------------------- media */
@@ -869,7 +1091,11 @@ export const COMPONENTS = [
   Accordion,
   BarChartC,
   LineChartC,
+  AreaChartC,
   DonutC,
+  SparklineC,
+  GaugeC,
+  HeatmapC,
   Image,
   Avatar,
   ...CODING_COMPONENTS,
@@ -882,7 +1108,18 @@ export const COMPONENT_GROUPS = [
   { name: "Data", components: ["Stat", "Table", "KeyValue", "List", "Timeline", "Progress"] },
   { name: "Feedback", components: ["Alert", "Callout"] },
   { name: "Interactive", components: ["Button", "Link", "Tabs", "Accordion"] },
-  { name: "Charts", components: ["BarChart", "LineChart", "Donut"] },
+  {
+    name: "Charts",
+    components: [
+      "BarChart",
+      "LineChart",
+      "AreaChart",
+      "Donut",
+      "Sparkline",
+      "Gauge",
+      "Heatmap",
+    ],
+  },
   { name: "Media", components: ["Image", "Avatar"] },
   { name: "Code & change", components: CODING_COMPONENT_NAMES },
   { name: "Input (sends data back to you)", components: INPUT_COMPONENT_NAMES },
