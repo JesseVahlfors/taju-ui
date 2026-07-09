@@ -15,6 +15,27 @@ import { buildStandaloneHtml } from "../server/export";
 import { guide } from "../lib/library";
 import { validate } from "../lib/validate";
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", ""]);
+
+/**
+ * Whether to push the human's messages straight into the agent's session as
+ * MCP channel events.
+ *
+ * A channel injects text into Claude's context without the agent asking for it,
+ * so whoever can reach the Ask bar can put words in front of the agent. That is
+ * fine when the browser is on this machine; it is a prompt-injection vector the
+ * moment lumen is bound to a public interface with `--host`. Default on for a
+ * localhost bind, off otherwise, and `LUMEN_CHANNEL` overrides either way.
+ */
+export function channelEnabled(
+  host: string | undefined,
+  env: string | undefined,
+): boolean {
+  if (env === "0" || env === "off") return false;
+  if (env === "1" || env === "on") return true;
+  return LOCAL_HOSTS.has(host ?? "");
+}
+
 export async function runMcp(opts: { host?: string } = {}) {
   const port = Number(process.env.LUMEN_PORT ?? 4123);
   const host = opts.host ?? process.env.LUMEN_HOST;
@@ -23,11 +44,59 @@ export async function runMcp(opts: { host?: string } = {}) {
   if (process.env.LUMEN_OPEN === "1") openBrowser(app.url);
 
   let opened = false;
+  const useChannel = channelEnabled(host, process.env.LUMEN_CHANNEL);
 
   const server = new Server(
     { name: "lumen", version: "0.1.0" },
-    { capabilities: { tools: {} } },
+    {
+      capabilities: {
+        tools: {},
+        // Declaring this makes Claude Code register a notification listener, so
+        // lumen can deliver a message instead of waiting to be asked for one.
+        // Harmless on clients that do not implement channels.
+        ...(useChannel ? { experimental: { "claude/channel": {} } } : {}),
+      },
+      instructions: useChannel
+        ? 'Messages the human types in the lumen browser arrive as <channel source="lumen" ...> ' +
+          "events, with the canvas and, for a comment, the part id they target. " +
+          "Answer with reply_feedback, passing the message_id from the tag as reply_to, " +
+          "and/or update the view with render_ui. Call await_feedback if you want to block " +
+          "and wait for the next message rather than acting on this one."
+        : undefined,
+    },
   );
+
+  // Push each of the human's messages into the session. They stay in the
+  // pending queue as well, so await_feedback remains the way to read them with
+  // their ids — the channel event is the doorbell, not the delivery.
+  if (useChannel) {
+    logInfo("channel push enabled — the agent hears feedback without polling");
+    app.onUserFeedback((item) => {
+      const where =
+        item.kind === "comment" && item.statementId
+          ? `comment on part "${item.statementId}"`
+          : item.kind === "submit"
+            ? "form submission"
+            : "question";
+      void server
+        .notification({
+          method: "notifications/claude/channel",
+          params: {
+            content:
+              `The human sent you a ${where} in the lumen canvas:\n\n${item.text}` +
+              (item.data ? `\n\ndata: ${JSON.stringify(item.data)}` : ""),
+            // Keys must be identifiers — hyphens are silently dropped.
+            meta: {
+              canvas: item.canvasId,
+              kind: item.kind,
+              message_id: item.id,
+              ...(item.statementId ? { part: item.statementId } : {}),
+            },
+          },
+        })
+        .catch((e: Error) => logInfo("channel notify failed:", e.message));
+    });
+  }
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [

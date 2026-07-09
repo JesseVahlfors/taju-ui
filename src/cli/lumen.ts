@@ -22,6 +22,7 @@ Env:
   LUMEN_PORT   Port to bind / target (default 4123)
   LUMEN_OPEN   '0' to never auto-open a browser, '1' to force it
   LUMEN_STATE  Where to persist canvases + threads (default ~/.lumen/state.json; '0' disables)
+  LUMEN_CHANNEL  Push feedback into the agent's session ('1' on, '0' off; default: on for localhost)
 `;
 
 function flag(args: string[], name: string): string | undefined {

@@ -106,6 +106,12 @@ export interface LumenServer {
   pendingFeedback(): number;
   /** Whether an agent is blocked in await_feedback right now. */
   isListening(): boolean;
+  /**
+   * Called for each message the *human* sends (never for agent replies).
+   * Lets a transport that can push — an MCP channel — deliver it without
+   * waiting for the agent to poll.
+   */
+  onUserFeedback(cb: (item: FeedbackItem) => void): void;
   stop(): void;
 }
 
@@ -127,6 +133,7 @@ export function createServer(
   let fbCounter = 0;
   const FEEDBACK_CAP = 200;
   const waiters: Array<(items: FeedbackItem[]) => void> = [];
+  const userFeedbackSubs: Array<(item: FeedbackItem) => void> = [];
 
   // Restore the previous session, if any, before serving a single request.
   const statePath = resolveStatePath(opts.statePath);
@@ -504,6 +511,14 @@ export function createServer(
 
   function addFeedback(input: FeedbackInput): FeedbackItem {
     const item = record({ ...input, author: "user" });
+    for (const cb of userFeedbackSubs) {
+      // A failing subscriber must not swallow the human's message.
+      try {
+        cb(item);
+      } catch (e) {
+        logInfo("feedback subscriber threw:", (e as Error).message);
+      }
+    }
     if (waiters.length) {
       const batch = takePending();
       waiters.splice(0).forEach((w) => w(batch));
@@ -555,6 +570,7 @@ export function createServer(
     waitForFeedback,
     pendingFeedback: pendingCount,
     isListening: () => waiters.length > 0,
+    onUserFeedback: (cb) => void userFeedbackSubs.push(cb),
     stop: () => {
       saver.flush();
       server.stop(true);
