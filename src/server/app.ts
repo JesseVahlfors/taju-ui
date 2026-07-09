@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import type { Server } from "bun";
 import { guide } from "../lib/library";
+import { createSaver, load, resolveStatePath } from "./persist";
 
 export type RenderDoc = {
   seq: number;
@@ -105,7 +106,9 @@ export interface LumenServer {
   stop(): void;
 }
 
-export function createServer(opts: { port?: number; host?: string } = {}): LumenServer {
+export function createServer(
+  opts: { port?: number; host?: string; statePath?: string | null } = {},
+): LumenServer {
   const host = opts.host ?? "localhost";
   // Canvases in insertion order — this is the browser's tab order.
   const canvases = new Map<string, Canvas>();
@@ -118,6 +121,36 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
   let fbCounter = 0;
   const FEEDBACK_CAP = 200;
   const waiters: Array<(items: FeedbackItem[]) => void> = [];
+
+  // Restore the previous session, if any, before serving a single request.
+  const statePath = resolveStatePath(opts.statePath);
+  const restored = load(statePath);
+  if (restored) {
+    for (const c of restored.canvases) canvases.set(c.id, c);
+    feedback.push(...restored.feedback);
+    seq = restored.seq;
+    consumed = Math.min(restored.consumed, feedback.length);
+    fbCounter = restored.fbCounter;
+    logInfo(
+      `restored ${canvases.size} canvas(es) and ${feedback.length} message(s) from ${statePath}`,
+    );
+  }
+  const saver = createSaver(statePath, () => ({
+    seq,
+    consumed,
+    fbCounter,
+    canvases: [...canvases.values()],
+    feedback,
+  }));
+  if (statePath) {
+    // Ctrl-C must not drop the last render sitting in the debounce window.
+    const onExit = () => {
+      saver.flush();
+      process.exit(0);
+    };
+    process.once("SIGINT", onExit);
+    process.once("SIGTERM", onExit);
+  }
 
   const distIndex = Bun.file(`${DIST_DIR}/index.html`);
 
@@ -307,6 +340,7 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
     canvas.history.unshift(doc);
     if (canvas.history.length > HISTORY_CAP) canvas.history.pop();
     broadcastCanvas(canvas);
+    saver.schedule();
     return { doc, canvasId: id };
   }
 
@@ -339,12 +373,16 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
       canvas.history.unshift(doc);
     }
     broadcastCanvas(canvas);
+    saver.schedule();
     return canvas;
   }
 
   function closeCanvas(id: string): boolean {
     const existed = canvases.delete(id);
-    if (existed) server.publish("doc", JSON.stringify({ type: "canvas-closed", id }));
+    if (existed) {
+      server.publish("doc", JSON.stringify({ type: "canvas-closed", id }));
+      saver.schedule();
+    }
     return existed;
   }
 
@@ -354,6 +392,7 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
     if (!canvas) return;
     canvas.current = null;
     broadcastCanvas(canvas);
+    saver.schedule();
   }
 
   function current(canvasId?: string | null): RenderDoc | null {
@@ -367,6 +406,9 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
   function takePending(): FeedbackItem[] {
     const pending = feedback.slice(consumed).filter((f) => f.author === "user");
     consumed = feedback.length;
+    // The cursor must survive a restart too, or the agent is handed every past
+    // message again the next time it polls.
+    if (pending.length) saver.schedule();
     return pending;
   }
 
@@ -391,6 +433,7 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
       if (consumed > 0) consumed -= 1;
     }
     server.publish("doc", JSON.stringify({ type: "feedback", item }));
+    saver.schedule();
     return item;
   }
 
@@ -440,7 +483,10 @@ export function createServer(opts: { port?: number; host?: string } = {}): Lumen
     waitForFeedback,
     pendingFeedback: () =>
       feedback.slice(consumed).filter((f) => f.author === "user").length,
-    stop: () => server.stop(true),
+    stop: () => {
+      saver.flush();
+      server.stop(true);
+    },
   };
 }
 

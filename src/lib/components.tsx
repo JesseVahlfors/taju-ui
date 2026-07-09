@@ -13,6 +13,7 @@ import {
 } from "./charts";
 import { INPUT_COMPONENTS, INPUT_COMPONENT_NAMES } from "./inputs";
 import { CODING_COMPONENTS, CODING_COMPONENT_NAMES } from "./coding";
+import { STATUS_COMPONENTS, STATUS_COMPONENT_NAMES } from "./status";
 import { highlight } from "./highlight";
 
 // Every component renderer receives { props, renderNode, statementId }.
@@ -1099,6 +1100,7 @@ export const COMPONENTS = [
   Image,
   Avatar,
   ...CODING_COMPONENTS,
+  ...STATUS_COMPONENTS,
   ...INPUT_COMPONENTS,
 ];
 
@@ -1122,5 +1124,6 @@ export const COMPONENT_GROUPS = [
   },
   { name: "Media", components: ["Image", "Avatar"] },
   { name: "Code & change", components: CODING_COMPONENT_NAMES },
+  { name: "Status", components: STATUS_COMPONENT_NAMES },
   { name: "Input (sends data back to you)", components: INPUT_COMPONENT_NAMES },
 ];

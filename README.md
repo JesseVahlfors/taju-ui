@@ -175,7 +175,16 @@ lumen feedback [--wait <secs>]         Drain pending user questions/comments ('-
 lumen prompt                           Print the OpenUI Lang guide + catalog
 ```
 
-Env: `LUMEN_PORT` (default `4123`), `LUMEN_OPEN` (`0` = never open a browser, `1` = force).
+Env: `LUMEN_PORT` (default `4123`), `LUMEN_OPEN` (`0` = never open a browser, `1` = force),
+`LUMEN_STATE` (snapshot path, default `~/.lumen/state.json`; `0` disables persistence).
+
+### Persistence
+
+Canvases, their history, and the whole human⇄agent thread are snapshotted to
+`~/.lumen/state.json` and restored on startup — restarting your editor or MCP
+client no longer throws the session away. The agent's read cursor is saved too,
+so it isn't handed every past message again on the next `await_feedback`.
+Writes are debounced and atomic. Set `LUMEN_STATE=0` to run purely in memory.
 
 ---
 

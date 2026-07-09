@@ -3,9 +3,10 @@ import { createServer, DEFAULT_CANVAS, type LumenServer } from "../src/server/ap
 
 let app: LumenServer;
 
-// Port 0 lets the OS pick a free port, so tests never collide with a running lumen.
+// Port 0 lets the OS pick a free port, so tests never collide with a running
+// lumen; statePath null keeps them off the developer's real ~/.lumen/state.json.
 beforeEach(() => {
-  app = createServer({ port: 0 });
+  app = createServer({ port: 0, statePath: null });
 });
 afterEach(() => app.stop());
 
