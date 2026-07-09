@@ -42,7 +42,31 @@ The browser updates instantly. See `lumen prompt` for the full language + compon
 
 ### Use it from Claude Code (MCP)
 
-Register lumen as an MCP server. Add to `~/.claude/settings.json` (or a project
+```bash
+bun src/cli/lumen.ts setup          # this project;  --user for every project
+```
+
+`setup` registers lumen as an MCP server, so Claude Code **spawns it for you** —
+you never run `lumen serve` yourself. It merges into an existing config (backing
+it up first) and pre-approves the server so there's no first-run prompt. Pass
+`--dry-run` to see what it would write.
+
+It then prints the one thing it cannot do for you:
+
+```bash
+claude --dangerously-load-development-channels server:lumen
+```
+
+That flag turns on the [channel](#who-is-listening--and-pushing-to-the-agent), which
+is what lets lumen push your messages into the session. It is required every
+session: channels cannot be enabled from `settings.json` (its `channelsEnabled`
+key is a managed-settings org gate, not an opt-in), Claude Code has no way to set
+default CLI flags, and custom channels aren't on the research-preview allowlist —
+*“Being in `.mcp.json` isn't enough to push messages: a server also has to be
+named in `--channels`.”* Without the flag lumen still works; the agent just polls
+`await_feedback` instead of being told.
+
+To register it by hand instead, add to `~/.claude.json` (or a project
 `.mcp.json`):
 
 ```json
@@ -195,6 +219,7 @@ always-in-sync catalog. Component families:
 ## CLI reference
 
 ```
+lumen setup [--user] [--dry-run]       Register lumen with Claude Code (it then starts lumen for you)
 lumen serve [--port <n>] [--no-open]   Start the web UI server
 lumen mcp   [--port <n>]               Run as an MCP server over stdio
 lumen render <file|-> [--title <t>]    Send an OpenUI Lang doc to a running server

@@ -2,10 +2,12 @@
 import { createServer, openBrowser } from "../server/app";
 import { guide } from "../lib/library";
 import { runMcp } from "../mcp/mcp";
+import { runSetup, setupReport } from "./setup";
 
 const HELP = `lumen — a live canvas for agent-described rich UI
 
 Usage:
+  lumen setup [--user] [--port <n>] [--dry-run]       Register lumen with Claude Code so it starts automatically
   lumen serve [--port <n>] [--host <h>] [--no-open]   Start the web UI server (for CLI-driven rendering)
   lumen mcp   [--port <n>] [--host <h>]               Run as an MCP server over stdio (for coding agents)
   lumen render <file|-> [--title <t>] [--canvas <id>]   Send an OpenUI Lang doc ('-' = stdin)
@@ -44,6 +46,19 @@ async function main() {
   const [cmd, ...args] = process.argv.slice(2);
 
   switch (cmd) {
+    case "setup": {
+      const scope = has(args, "--user") ? "user" : "project";
+      const dryRun = has(args, "--dry-run");
+      try {
+        const result = runSetup({ scope, port: port(args), dryRun });
+        console.error(setupReport(result, dryRun));
+      } catch (e) {
+        console.error(`[lumen] ${(e as Error).message}`);
+        process.exit(1);
+      }
+      break;
+    }
+
     case "serve": {
       const app = createServer({ port: port(args), host: flag(args, "--host") });
       console.error(`[lumen] serving at ${app.url}`);
