@@ -609,6 +609,16 @@ function App() {
               💬 Comment{userCommentCount ? ` (${userCommentCount})` : ""}
             </button>
           )}
+          {shown && canvasId && (
+            <a
+              href={`/api/export?canvas=${encodeURIComponent(canvasId)}&format=html`}
+              download
+              title="Download this view as a self-contained HTML file"
+              className="rounded-md px-2 py-1 text-xs text-slate-500 hover:bg-black/5 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-slate-100"
+            >
+              ⇩ Export
+            </a>
+          )}
           {shown && (
             <button
               onClick={clear}
@@ -737,8 +747,34 @@ function App() {
   );
 }
 
+/**
+ * A snapshot exported to a single HTML file: no websocket, no canvases, no
+ * inputs. The comment layer and the submit provider are simply absent, so
+ * Annotatable falls through and every Form/Choice renders disabled.
+ */
+function ExportedView({ doc }: { doc: { ui: string; title: string | null } }) {
+  useEffect(() => {
+    if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      document.documentElement.classList.add("dark");
+    }
+  }, []);
+  return (
+    <div className="min-h-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <div className="@container mx-auto w-full max-w-5xl p-6 md:p-10">
+        <Renderer response={doc.ui} library={webLibrary} />
+      </div>
+      <footer className="pb-6 text-center text-xs text-slate-400">
+        Exported from lumen ✦
+      </footer>
+    </div>
+  );
+}
+
+const exported = (window as unknown as { __LUMEN_DOC__?: { ui: string; title: string | null } })
+  .__LUMEN_DOC__;
+
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    {exported ? <ExportedView doc={exported} /> : <App />}
   </React.StrictMode>,
 );

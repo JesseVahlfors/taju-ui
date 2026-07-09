@@ -4,7 +4,14 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { createServer, openBrowser, logInfo, type LumenServer } from "../server/app";
+import {
+  createServer,
+  openBrowser,
+  logInfo,
+  DIST_DIR,
+  type LumenServer,
+} from "../server/app";
+import { buildStandaloneHtml } from "../server/export";
 import { guide } from "../lib/library";
 import { validate } from "../lib/validate";
 
@@ -104,6 +111,33 @@ export async function runMcp(opts: { host?: string } = {}) {
             canvas: { type: "string", description: "The canvas id to close." },
           },
           required: ["canvas"],
+        },
+      },
+      {
+        name: "export_canvas",
+        description:
+          "Save a canvas's current view to a file the human can keep or share. " +
+          '"html" writes a self-contained page (styles and script inlined) that opens ' +
+          'from disk with no server and is read-only; "oui" writes the OpenUI Lang ' +
+          "source. Use it when the user asks to save, download, share or keep a view.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            path: {
+              type: "string",
+              description: "Where to write the file, e.g. \"./report.html\".",
+            },
+            canvas: {
+              type: "string",
+              description: 'Which canvas to export. Defaults to "main".',
+            },
+            format: {
+              type: "string",
+              enum: ["html", "oui"],
+              description: 'Default "html".',
+            },
+          },
+          required: ["path"],
         },
       },
       {
@@ -265,6 +299,51 @@ export async function runMcp(opts: { host?: string } = {}) {
           },
         ],
       };
+    }
+
+    if (name === "export_canvas") {
+      const path = String((args as any)?.path ?? "").trim();
+      if (!path) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Error: `path` is required." }],
+        };
+      }
+      const canvasId = (args as any)?.canvas ? String((args as any).canvas) : "main";
+      const format = (args as any)?.format === "oui" ? "oui" : "html";
+      const canvas = app.listCanvases().find((c) => c.id === canvasId);
+      if (!canvas?.current) {
+        return {
+          isError: true,
+          content: [
+            { type: "text", text: `Error: canvas "${canvasId}" has nothing to export.` },
+          ],
+        };
+      }
+      try {
+        const body =
+          format === "oui"
+            ? canvas.current.ui
+            : buildStandaloneHtml(DIST_DIR, canvas.current, canvas.title);
+        await Bun.write(path, body);
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `Exported canvas "${canvasId}" to ${path} (${format}). ` +
+                (format === "html"
+                  ? "It is a self-contained page — it opens from disk with no server."
+                  : "It is the OpenUI Lang source; `lumen render` will replay it."),
+            },
+          ],
+        };
+      } catch (e) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `Error: ${(e as Error).message}` }],
+        };
+      }
     }
 
     if (name === "await_feedback") {

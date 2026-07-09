@@ -64,7 +64,7 @@ Then just ask your agent to *"show me X with lumen"*. It will:
 3. — and the UI appears at `http://localhost:4123` (opened automatically on the first render).
 
 Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`, `await_feedback`,
-`reply_feedback`, `fork_canvas`, `list_canvases`, `close_canvas`.
+`reply_feedback`, `fork_canvas`, `list_canvases`, `close_canvas`, `export_canvas`.
 
 ### Multiple canvases (tabs) — branch a conversation
 
@@ -172,11 +172,26 @@ lumen mcp   [--port <n>]               Run as an MCP server over stdio
 lumen render <file|-> [--title <t>]    Send an OpenUI Lang doc to a running server
 lumen clear                            Clear the current view
 lumen feedback [--wait <secs>]         Drain pending user questions/comments ('--wait' long-polls)
+lumen export [canvas] [--format html|oui] [--out <file>]   Save a canvas to a file
 lumen prompt                           Print the OpenUI Lang guide + catalog
 ```
 
 Env: `LUMEN_PORT` (default `4123`), `LUMEN_OPEN` (`0` = never open a browser, `1` = force),
 `LUMEN_STATE` (snapshot path, default `~/.lumen/state.json`; `0` disables persistence).
+
+### Export — keep a view after the server is gone
+
+Hit **⇩ Export** in the header, run `lumen export`, or have the agent call
+**`export_canvas`**. `html` writes a **self-contained page** — the script and
+styles are inlined, so it opens straight from disk with no server and no
+network. It renders read-only: there is no websocket, and with no submit or
+comment providers the forms and comment layer are inert by construction.
+`oui` writes the OpenUI Lang source instead, which `lumen render` will replay.
+
+```bash
+lumen export main --out report.html     # a snapshot you can email
+lumen export main --format oui          # the program that produced it
+```
 
 ### Persistence
 

@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import type { Server } from "bun";
 import { guide } from "../lib/library";
 import { createSaver, load, resolveStatePath } from "./persist";
+import { buildStandaloneHtml, exportFilename, type ExportFormat } from "./export";
 
 export type RenderDoc = {
   seq: number;
@@ -68,7 +69,7 @@ export function summarize(data: Record<string, unknown>): string {
   return parts.length ? `Submitted — ${parts.join(", ")}` : "Submitted an empty form";
 }
 
-const DIST_DIR = fileURLToPath(new URL("../../dist", import.meta.url));
+export const DIST_DIR = fileURLToPath(new URL("../../dist", import.meta.url));
 const HISTORY_CAP = 50;
 export const DEFAULT_CANVAS = "main";
 
@@ -259,6 +260,39 @@ export function createServer(
           replyTo: body.replyTo ?? null,
         });
         return json({ ok: true, id: item.id });
+      }
+      if (path === "/api/export") {
+        const id = (url.searchParams.get("canvas") ?? "").trim() || DEFAULT_CANVAS;
+        const format: ExportFormat =
+          url.searchParams.get("format") === "oui" ? "oui" : "html";
+        const canvas = canvases.get(id);
+        if (!canvas?.current) {
+          return json({ ok: false, error: `Canvas "${id}" has nothing to export` }, 404);
+        }
+        const filename = exportFilename(id, format);
+        const disposition = `attachment; filename="${filename}"`;
+        if (format === "oui") {
+          return new Response(canvas.current.ui, {
+            headers: {
+              "content-type": "text/plain; charset=utf-8",
+              "content-disposition": disposition,
+            },
+          });
+        }
+        try {
+          const html = buildStandaloneHtml(DIST_DIR, canvas.current, canvas.title);
+          return new Response(html, {
+            headers: {
+              "content-type": "text/html; charset=utf-8",
+              "content-disposition": disposition,
+            },
+          });
+        } catch {
+          return json(
+            { ok: false, error: "Web assets not built. Run `bun run build` first." },
+            503,
+          );
+        }
       }
       if (path === "/api/feedback/pending") {
         const waitSec = Number(url.searchParams.get("wait") ?? 0);

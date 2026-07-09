@@ -11,6 +11,7 @@ Usage:
   lumen render <file|-> [--title <t>] [--canvas <id>]   Send an OpenUI Lang doc ('-' = stdin)
   lumen canvases                         List open canvases (browser tabs)
   lumen fork <from> [--to <id>] [--title <t>]   Branch a canvas into a new one
+  lumen export [canvas] [--format html|oui] [--out <file>]   Save a canvas (standalone HTML, or its source)
   lumen clear [--canvas <id>]            Clear a canvas's view (default 'main')
   lumen feedback [--wait <secs>]         Drain pending user questions/comments ('--wait' long-polls)
   lumen reply <text> [--to <id>] [--on <part>]   Reply to the human (threads under a comment/question)
@@ -90,6 +91,28 @@ async function main() {
         console.error(
           `[lumen] could not reach ${url}. Start it first with 'lumen serve' (or run the MCP server).`,
         );
+        process.exit(1);
+      }
+      break;
+    }
+
+    case "export": {
+      const canvas = flag(args, "--canvas") ?? args[0] ?? "main";
+      const format = flag(args, "--format") === "oui" ? "oui" : "html";
+      const out = flag(args, "--out") ?? `${canvas}.${format}`;
+      try {
+        const res = await fetch(
+          `${baseUrl(args)}/api/export?canvas=${encodeURIComponent(canvas)}&format=${format}`,
+        );
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          console.error(`[lumen] ${body.error ?? `export failed (${res.status})`}`);
+          process.exit(1);
+        }
+        await Bun.write(out, await res.text());
+        console.error(`[lumen] wrote ${out}`);
+      } catch {
+        console.error("[lumen] could not reach the server.");
         process.exit(1);
       }
       break;
