@@ -1,16 +1,9 @@
 import React, { useState } from "react";
 import { z } from "zod";
 import { defineComponent } from "@openuidev/react-lang";
+import { safeHref } from "./href";
 import { Markdown } from "./markdown";
-import {
-  AreaChart,
-  BarChart,
-  Donut,
-  Gauge,
-  Heatmap,
-  LineChart,
-  Sparkline,
-} from "./charts";
+import { AreaChart, BarChart, Donut, Gauge, Heatmap, LineChart, Sparkline } from "./charts";
 import { INPUT_COMPONENTS, INPUT_COMPONENT_NAMES } from "./inputs";
 import { CODING_COMPONENTS, CODING_COMPONENT_NAMES } from "./coding";
 import { STATUS_COMPONENTS, STATUS_COMPONENT_NAMES } from "./status";
@@ -23,9 +16,7 @@ type R = { props: any; renderNode: (v: unknown) => React.ReactNode };
 
 const many = (renderNode: R["renderNode"], children: unknown): React.ReactNode =>
   Array.isArray(children)
-    ? children.map((c, i) => (
-        <React.Fragment key={i}>{renderNode(c)}</React.Fragment>
-      ))
+    ? children.map((c, i) => <React.Fragment key={i}>{renderNode(c)}</React.Fragment>)
     : null;
 
 const gapClass: Record<string, string> = {
@@ -55,9 +46,7 @@ const Page = defineComponent({
             {props.title}
           </h1>
           {props.subtitle && (
-            <p className="text-slate-500 dark:text-slate-400">
-              {props.subtitle}
-            </p>
+            <p className="text-slate-500 dark:text-slate-400">{props.subtitle}</p>
           )}
         </header>
       )}
@@ -149,9 +138,7 @@ const Section = defineComponent({
           {props.title}
         </h2>
         {props.subtitle && (
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            {props.subtitle}
-          </p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{props.subtitle}</p>
         )}
       </div>
       {many(renderNode, props.children)}
@@ -167,9 +154,7 @@ const Card = defineComponent({
     children: z.array(z.any()).describe("Child components inside the card"),
     title: z.string().optional(),
     subtitle: z.string().optional(),
-    accent: z
-      .enum(["none", "indigo", "emerald", "amber", "rose", "sky"])
-      .optional(),
+    accent: z.enum(["none", "indigo", "emerald", "amber", "rose", "sky"]).optional(),
   }),
   component: ({ props, renderNode }: R) => {
     const accents: Record<string, string> = {
@@ -192,15 +177,11 @@ const Card = defineComponent({
               </h3>
             )}
             {props.subtitle && (
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                {props.subtitle}
-              </p>
+              <p className="text-sm text-slate-500 dark:text-slate-400">{props.subtitle}</p>
             )}
           </div>
         )}
-        <div className="flex flex-col gap-3">
-          {many(renderNode, props.children)}
-        </div>
+        <div className="flex flex-col gap-3">{many(renderNode, props.children)}</div>
       </div>
     );
   },
@@ -224,9 +205,7 @@ const Heading = defineComponent({
       4: "text-base font-semibold",
     };
     return (
-      <p className={`${sizes[lvl]} text-slate-900 dark:text-slate-100`}>
-        {props.text}
-      </p>
+      <p className={`${sizes[lvl]} text-slate-900 dark:text-slate-100`}>{props.text}</p>
     );
   },
 });
@@ -290,27 +269,27 @@ const Code = defineComponent({
         )}
         <pre className="overflow-x-auto bg-slate-900 py-4 text-sm leading-relaxed text-slate-100">
           <code className="font-mono">
-            {gutter
-              ? lines.map((line, i) => (
-                  <div
-                    key={i}
-                    className={`flex ${marked.has(i + 1) ? "bg-indigo-500/15" : ""}`}
-                  >
-                    {props.lineNumbers !== false && (
-                      <span className="w-12 shrink-0 select-none pr-4 text-right text-slate-600">
-                        {i + 1}
-                      </span>
-                    )}
-                    <span className="whitespace-pre pr-4">
-                      {highlight(line, props.language)}
+            {gutter ? (
+              lines.map((line, i) => (
+                <div
+                  key={i}
+                  className={`flex ${marked.has(i + 1) ? "bg-indigo-500/15" : ""}`}
+                >
+                  {props.lineNumbers !== false && (
+                    <span className="w-12 shrink-0 select-none pr-4 text-right text-slate-600">
+                      {i + 1}
                     </span>
-                  </div>
-                ))
-              : (
-                  <span className="block px-4 whitespace-pre">
-                    {highlight(code, props.language)}
+                  )}
+                  <span className="whitespace-pre pr-4">
+                    {highlight(line, props.language)}
                   </span>
-                )}
+                </div>
+              ))
+            ) : (
+              <span className="block px-4 whitespace-pre">
+                {highlight(code, props.language)}
+              </span>
+            )}
           </code>
         </pre>
       </div>
@@ -323,19 +302,15 @@ const Badge = defineComponent({
   description: "A small status pill. `tone` is neutral|info|success|warning|danger.",
   props: z.object({
     label: z.string(),
-    tone: z
-      .enum(["neutral", "info", "success", "warning", "danger"])
-      .optional(),
+    tone: z.enum(["neutral", "info", "success", "warning", "danger"]).optional(),
   }),
   component: ({ props }: R) => {
     const tones: Record<string, string> = {
-      neutral:
-        "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
+      neutral: "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
       info: "bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300",
       success:
         "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
-      warning:
-        "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
+      warning: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
       danger: "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300",
     };
     return (
@@ -377,9 +352,7 @@ const Stat = defineComponent({
     const t = props.trend ?? "flat";
     return (
       <div className="rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-slate-900">
-        <div className="text-sm text-slate-500 dark:text-slate-400">
-          {props.label}
-        </div>
+        <div className="text-sm text-slate-500 dark:text-slate-400">{props.label}</div>
         <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
           {props.value}
         </div>
@@ -405,14 +378,17 @@ const tableCell = z.union([
 
 type Cell = string | number | { text: string; tone?: string };
 
+/** Shared empty rows: `?? []` would change identity every render, so the sort
+ *  memo below would re-sort a table that never changed. */
+const NO_ROWS: Cell[][] = [];
+
 const cellText = (c: Cell): string =>
   c != null && typeof c === "object" ? c.text : String(c ?? "");
 
 const BADGE_TONES: Record<string, string> = {
   neutral: "bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200",
   info: "bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300",
-  success:
-    "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+  success: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
   warning: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
   danger: "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300",
 };
@@ -426,9 +402,7 @@ export function compareCells(a: Cell, b: Cell): number {
   // Tolerate the formatting agents actually emit: "$1,240", "3.1%", "-12".
   const numeric = (s: string) => {
     const stripped = s.replace(/[$,%\s,]/g, "");
-    return stripped !== "" && Number.isFinite(Number(stripped))
-      ? Number(stripped)
-      : null;
+    return stripped !== "" && Number.isFinite(Number(stripped)) ? Number(stripped) : null;
   };
   const [na, nb] = [numeric(ta), numeric(tb)];
   if (na !== null && nb !== null) return na - nb;
@@ -491,7 +465,7 @@ const Table = defineComponent({
   }),
   component: ({ props }: R) => {
     const columns: string[] = props.columns ?? [];
-    const rows: Cell[][] = props.rows ?? [];
+    const rows: Cell[][] = props.rows ?? NO_ROWS;
     const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
     const [page, setPage] = useState(1);
 
@@ -507,11 +481,7 @@ const Table = defineComponent({
 
     const alignOf = (i: number) => {
       const a = props.align?.[i];
-      return a === "right"
-        ? "text-right"
-        : a === "center"
-          ? "text-center"
-          : "text-left";
+      return a === "right" ? "text-right" : a === "center" ? "text-center" : "text-left";
     };
 
     const toggle = (i: number) => {
@@ -560,10 +530,7 @@ const Table = defineComponent({
           </thead>
           <tbody className="divide-y divide-black/5 dark:divide-white/5">
             {view.rows.map((row: Cell[], ri: number) => (
-              <tr
-                key={ri}
-                className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40"
-              >
+              <tr key={ri} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                 {row.map((cell, ci) => (
                   <td
                     key={ci}
@@ -655,18 +622,14 @@ const KeyValue = defineComponent({
   }),
   component: ({ props }: R) => (
     <dl className="divide-y divide-black/5 rounded-xl border border-black/10 dark:divide-white/5 dark:border-white/10">
-      {(props.items ?? []).map(
-        (it: { key: string; value: string }, i: number) => (
-          <div key={i} className="flex justify-between gap-4 px-4 py-2.5">
-            <dt className="text-sm text-slate-500 dark:text-slate-400">
-              {it.key}
-            </dt>
-            <dd className="text-sm font-medium text-slate-900 dark:text-slate-100">
-              {it.value}
-            </dd>
-          </div>
-        ),
-      )}
+      {(props.items ?? []).map((it: { key: string; value: string }, i: number) => (
+        <div key={i} className="flex justify-between gap-4 px-4 py-2.5">
+          <dt className="text-sm text-slate-500 dark:text-slate-400">{it.key}</dt>
+          <dd className="text-sm font-medium text-slate-900 dark:text-slate-100">
+            {it.value}
+          </dd>
+        </div>
+      ))}
     </dl>
   ),
 });
@@ -718,17 +681,11 @@ const Timeline = defineComponent({
         <li key={i} className="mb-5 ml-5">
           <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full bg-indigo-500 ring-4 ring-white dark:ring-slate-950" />
           <div className="flex items-baseline justify-between gap-3">
-            <p className="font-medium text-slate-900 dark:text-slate-100">
-              {it.title}
-            </p>
-            {it.time && (
-              <span className="text-xs text-slate-400">{it.time}</span>
-            )}
+            <p className="font-medium text-slate-900 dark:text-slate-100">{it.title}</p>
+            {it.time && <span className="text-xs text-slate-400">{it.time}</span>}
           </div>
           {it.description && (
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              {it.description}
-            </p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">{it.description}</p>
           )}
         </li>
       ))}
@@ -750,9 +707,7 @@ const Progress = defineComponent({
     return (
       <div>
         <div className="mb-1 flex justify-between text-sm">
-          <span className="text-slate-600 dark:text-slate-300">
-            {props.label ?? ""}
-          </span>
+          <span className="text-slate-600 dark:text-slate-300">{props.label ?? ""}</span>
           <span className="tabular-nums text-slate-500 dark:text-slate-400">
             {Math.round(pct)}%
           </span>
@@ -824,9 +779,7 @@ const Callout = defineComponent({
       </span>
       <div className="flex flex-col gap-2">
         {props.title && (
-          <p className="font-semibold text-slate-900 dark:text-slate-100">
-            {props.title}
-          </p>
+          <p className="font-semibold text-slate-900 dark:text-slate-100">{props.title}</p>
         )}
         {many(renderNode, props.children)}
       </div>
@@ -855,8 +808,9 @@ const Button = defineComponent({
         "text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-500/10",
     };
     const cls = `inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition-colors ${tones[props.tone ?? "primary"]}`;
-    return props.href ? (
-      <a href={props.href} target="_blank" rel="noreferrer noopener" className={cls}>
+    const href = props.href ? safeHref(props.href) : null;
+    return href ? (
+      <a href={href} target="_blank" rel="noreferrer noopener" className={cls}>
         {props.label}
       </a>
     ) : (
@@ -874,16 +828,20 @@ const Link = defineComponent({
     label: z.string(),
     href: z.string(),
   }),
-  component: ({ props }: R) => (
-    <a
-      href={props.href}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="font-medium text-indigo-600 underline decoration-indigo-400/50 underline-offset-2 hover:decoration-indigo-500 dark:text-indigo-400"
-    >
-      {props.label}
-    </a>
-  ),
+  component: ({ props }: R) => {
+    const href = safeHref(props.href);
+    const cls =
+      "font-medium text-indigo-600 underline decoration-indigo-400/50 underline-offset-2 hover:decoration-indigo-500 dark:text-indigo-400";
+    // Without a safe href the words still belong on the canvas; the navigation
+    // does not.
+    return href ? (
+      <a href={href} target="_blank" rel="noreferrer noopener" className={cls}>
+        {props.label}
+      </a>
+    ) : (
+      <span className={cls}>{props.label}</span>
+    );
+  },
 });
 
 const Tabs = defineComponent({
@@ -939,15 +897,11 @@ const Accordion = defineComponent({
               className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium text-slate-800 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-800/50"
             >
               <span>{it.title}</span>
-              <span
-                className={`transition-transform ${open === i ? "rotate-180" : ""}`}
-              >
+              <span className={`transition-transform ${open === i ? "rotate-180" : ""}`}>
                 ▾
               </span>
             </button>
-            {open === i && (
-              <div className="px-4 pb-4 pt-1">{renderNode(it.content)}</div>
-            )}
+            {open === i && <div className="px-4 pb-4 pt-1">{renderNode(it.content)}</div>}
           </div>
         ))}
       </div>
@@ -1035,8 +989,7 @@ const AreaChartC = defineComponent({
 
 const DonutC = defineComponent({
   name: "Donut",
-  description:
-    "A donut/pie chart with a legend. `data` is an array of { label, value }.",
+  description: "A donut/pie chart with a legend. `data` is an array of { label, value }.",
   props: z.object({ data: chartData, title: z.string().optional() }),
   component: chartCard((p) => <Donut data={p.data ?? []} />),
 });
@@ -1048,15 +1001,13 @@ const SparklineC = defineComponent({
   props: z.object({
     values: z.array(z.number()).describe("The trend, e.g. [3, 5, 4, 9]"),
     label: z.string().optional(),
-    value: z.string().optional().describe("The headline number, e.g. \"$1.2M\""),
+    value: z.string().optional().describe('The headline number, e.g. "$1.2M"'),
     color: z.string().optional(),
   }),
   component: ({ props }: R) => (
     <div className="rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-slate-900">
       {props.label && (
-        <div className="text-sm text-slate-500 dark:text-slate-400">
-          {props.label}
-        </div>
+        <div className="text-sm text-slate-500 dark:text-slate-400">{props.label}</div>
       )}
       {props.value && (
         <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
@@ -1084,9 +1035,7 @@ const GaugeC = defineComponent({
     <div className="flex flex-col items-center rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-slate-900">
       <Gauge value={props.value} max={props.max} color={props.color} />
       {props.label && (
-        <div className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          {props.label}
-        </div>
+        <div className="mt-1 text-sm text-slate-500 dark:text-slate-400">{props.label}</div>
       )}
     </div>
   ),
@@ -1121,11 +1070,7 @@ const Image = defineComponent({
   }),
   component: ({ props }: R) => (
     <figure className="overflow-hidden rounded-xl border border-black/10 dark:border-white/10">
-      <img
-        src={props.src}
-        alt={props.alt ?? ""}
-        className="h-auto w-full object-cover"
-      />
+      <img src={props.src} alt={props.alt ?? ""} className="h-auto w-full object-cover" />
       {props.caption && (
         <figcaption className="bg-slate-50 px-4 py-2 text-center text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
           {props.caption}
@@ -1206,9 +1151,15 @@ export const COMPONENTS = [
 ];
 
 export const COMPONENT_GROUPS = [
-  { name: "Layout", components: ["Page", "Stack", "Row", "Grid", "Section", "Card", "Divider"] },
+  {
+    name: "Layout",
+    components: ["Page", "Stack", "Row", "Grid", "Section", "Card", "Divider"],
+  },
   { name: "Text", components: ["Heading", "Text", "Markdown", "Code", "Badge"] },
-  { name: "Data", components: ["Stat", "Table", "KeyValue", "List", "Timeline", "Progress"] },
+  {
+    name: "Data",
+    components: ["Stat", "Table", "KeyValue", "List", "Timeline", "Progress"],
+  },
   { name: "Feedback", components: ["Alert", "Callout"] },
   { name: "Interactive", components: ["Button", "Link", "Tabs", "Accordion"] },
   {

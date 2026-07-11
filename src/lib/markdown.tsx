@@ -1,4 +1,5 @@
-import React from "react";
+import type React from "react";
+import { safeHref } from "./href";
 
 // A small, dependency-free Markdown renderer. It produces React nodes
 // directly (never raw HTML) so there is no injection surface. Supports the
@@ -9,12 +10,10 @@ import React from "react";
 function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   // Order matters: code first so we don't format inside it.
-  const pattern =
-    /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(\[[^\]]+\]\([^)]+\))/g;
+  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(\[[^\]]+\]\([^)]+\))/g;
   let last = 0;
-  let m: RegExpExecArray | null;
   let i = 0;
-  while ((m = pattern.exec(text)) !== null) {
+  for (let m = pattern.exec(text); m !== null; m = pattern.exec(text)) {
     if (m.index > last) nodes.push(text.slice(last, m.index));
     const tok = m[0];
     const key = `${keyPrefix}-${i++}`;
@@ -41,11 +40,12 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
       );
     } else {
       const mm = /\[([^\]]+)\]\(([^)]+)\)/.exec(tok);
-      if (mm) {
+      const url = mm ? safeHref(mm[2] ?? "") : null;
+      if (mm && url) {
         nodes.push(
           <a
             key={key}
-            href={mm[2]}
+            href={url}
             target="_blank"
             rel="noreferrer noopener"
             className="font-medium text-indigo-600 underline decoration-indigo-400/50 underline-offset-2 hover:decoration-indigo-500 dark:text-indigo-400"
@@ -53,6 +53,9 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
             {mm[1]}
           </a>,
         );
+      } else if (mm) {
+        // An unnavigable scheme: keep the words, drop the link.
+        nodes.push(mm[1]);
       } else {
         nodes.push(tok);
       }
@@ -100,9 +103,7 @@ export function Markdown({ text }: { text: string }) {
 
     // Horizontal rule
     if (/^\s*(---|\*\*\*|___)\s*$/.test(line)) {
-      blocks.push(
-        <hr key={k++} className="my-4 border-black/10 dark:border-white/10" />,
-      );
+      blocks.push(<hr key={k++} className="my-4 border-black/10 dark:border-white/10" />);
       i++;
       continue;
     }
@@ -204,10 +205,7 @@ export function Markdown({ text }: { text: string }) {
       i++;
     }
     blocks.push(
-      <p
-        key={k++}
-        className="my-2 leading-relaxed text-slate-700 dark:text-slate-300"
-      >
+      <p key={k++} className="my-2 leading-relaxed text-slate-700 dark:text-slate-300">
         {renderInline(para.join(" "), `p${k}`)}
       </p>,
     );
