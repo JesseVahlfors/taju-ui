@@ -4,9 +4,15 @@ import { Renderer } from "@openuidev/react-lang";
 import { webLibrary } from "./webLibrary";
 import { AnnotateProvider, CommentPopover, type AnnotateCtx } from "./annotate";
 import { SubmitProvider, type SubmitFn } from "@lib/inputs";
+import { AutoTextarea } from "./AutoTextarea";
 import { isComposing } from "./ime";
-import type { Canvas, Feedback, RenderDoc } from "./types";
+import { receiptOf, Receipt } from "./receipts";
+import type { Canvas, Feedback, Presence, RenderDoc } from "./types";
 import "./styles.css";
+
+/** A shared empty array: `?? []` would mint a new identity every render and
+ *  quietly defeat the memos that depend on it. */
+const NO_HISTORY: RenderDoc[] = [];
 
 /* --------------------------------------------------------------- theming */
 
@@ -14,9 +20,7 @@ function useTheme(): [string, () => void] {
   const [theme, setTheme] = useState<string>(() => {
     const saved = localStorage.getItem("lumen-theme");
     if (saved) return saved;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   });
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -31,9 +35,15 @@ function useLumenSocket() {
   const [canvases, setCanvases] = useState<Canvas[]>([]);
   const [feedback, setFeedback] = useState<Feedback[]>([]);
   const [connected, setConnected] = useState(false);
-  // Whether an agent is blocked in await_feedback, and how many of the human's
-  // messages it has not read yet.
-  const [presence, setPresence] = useState({ listening: false, pending: 0 });
+  // Whether an agent is blocked in await_feedback, how many of the human's
+  // messages it has not read yet, and when it last did anything.
+  const [presence, setPresence] = useState<Presence>({
+    listening: false,
+    pending: 0,
+    lastActiveTs: null,
+  });
+  // Ids of the human's messages the agent has already read.
+  const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -62,17 +72,30 @@ function useLumenSocket() {
         if (msg.type === "init") {
           setCanvases(msg.canvases ?? []);
           setFeedback(msg.feedback ?? []);
-          setPresence({ listening: !!msg.listening, pending: msg.pending ?? 0 });
+          setReadIds(new Set<string>(msg.readIds ?? []));
+          setPresence({
+            listening: !!msg.listening,
+            pending: msg.pending ?? 0,
+            lastActiveTs: msg.lastActiveTs ?? null,
+          });
         } else if (msg.type === "presence") {
-          setPresence({ listening: !!msg.listening, pending: msg.pending ?? 0 });
+          setPresence({
+            listening: !!msg.listening,
+            pending: msg.pending ?? 0,
+            lastActiveTs: msg.lastActiveTs ?? null,
+          });
+        } else if (msg.type === "read") {
+          setReadIds((prev) => {
+            const next = new Set(prev);
+            for (const id of msg.ids ?? []) next.add(id);
+            return next;
+          });
         } else if (msg.type === "canvas") {
           upsert(msg.canvas);
         } else if (msg.type === "canvas-closed") {
           setCanvases((cs) => cs.filter((c) => c.id !== msg.id));
         } else if (msg.type === "feedback") {
-          setFeedback((f) =>
-            f.some((x) => x.id === msg.item.id) ? f : [...f, msg.item],
-          );
+          setFeedback((f) => (f.some((x) => x.id === msg.item.id) ? f : [...f, msg.item]));
         }
       };
     };
@@ -85,8 +108,22 @@ function useLumenSocket() {
     };
   }, []);
 
-  return { canvases, feedback, connected, presence };
+  return { canvases, feedback, connected, presence, readIds };
 }
+
+/** A clock that ticks every `ms`, so time-relative UI (the presence chip's
+ *  "working → idle" fade) re-evaluates without waiting for a server event. */
+function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+/** How long after its last tool call the agent still counts as "working". */
+const ACTIVE_WINDOW_MS = 45_000;
 
 /* --------------------------------------------------------------- helpers */
 
@@ -122,9 +159,7 @@ function parseStatements(ui: string): Record<string, string> {
 
 export type PartDiff = { before: string | null; after: string; seq: number };
 
-function postFeedback(
-  body: Partial<Feedback> & { kind: Feedback["kind"]; text: string },
-) {
+function postFeedback(body: Partial<Feedback> & { kind: Feedback["kind"]; text: string }) {
   return fetch("/api/feedback", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -164,15 +199,22 @@ function EmptyState() {
 function Conversation({
   items,
   onReply,
+  readIds,
+  answeredIds,
 }: {
   items: Feedback[];
   onReply: (m: Feedback) => void;
+  readIds: Set<string>;
+  answeredIds: Set<string>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const count = items.length;
+  // Follow the tail as the conversation grows.
   useEffect(() => {
+    if (!count) return;
     ref.current?.scrollTo({ top: ref.current.scrollHeight });
-  }, [items.length]);
-  if (!items.length) return null;
+  }, [count]);
+  if (!count) return null;
   return (
     <div
       ref={ref}
@@ -207,8 +249,10 @@ function Conversation({
                   className={`mt-0.5 flex items-center gap-2 ${agent ? "justify-end" : ""}`}
                 >
                   <span className="text-[11px] text-slate-400">{fmtTime(m.ts)}</span>
+                  {!agent && <Receipt state={receiptOf(m, readIds, answeredIds)} />}
                   {agent && (
                     <button
+                      type="button"
                       onClick={() => onReply(m)}
                       className="text-[11px] font-medium text-indigo-500 opacity-0 transition-opacity hover:underline group-hover/msg:opacity-100"
                     >
@@ -230,7 +274,14 @@ function Conversation({
  * is blocked in await_feedback; the rest of the time they queue. Saying so
  * beats an Ask bar that looks like a chat and answers like a void.
  */
-function Presence({ listening, pending }: { listening: boolean; pending: number }) {
+function Presence({ listening, pending, lastActiveTs }: Presence) {
+  const now = useNow(2000);
+  const queued =
+    pending > 0
+      ? `${pending} queued — the agent will see ${pending === 1 ? "it" : "them"} when it next checks`
+      : null;
+
+  // Listening: blocked in await_feedback, so a message lands instantly.
   if (listening) {
     return (
       <span className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
@@ -239,15 +290,29 @@ function Presence({ listening, pending }: { listening: boolean; pending: number 
       </span>
     );
   }
+
+  // Working: not blocked, but it called a tool recently — mid-task, so it will
+  // pick a queued message up very soon.
+  if (lastActiveTs !== null && now - lastActiveTs < ACTIVE_WINDOW_MS) {
+    return (
+      <span
+        className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
+        title="The agent is mid-task. A message queues and it will see it shortly."
+      >
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
+        {queued ?? "Agent is working…"}
+      </span>
+    );
+  }
+
+  // Idle: gone quiet. Honest that a message may wait.
   return (
     <span
       className="flex items-center gap-1.5 text-xs text-slate-400"
       title="lumen cannot push to the agent. It will see this the next time it checks for feedback."
     >
       <span className="h-1.5 w-1.5 rounded-full bg-slate-300 dark:bg-slate-600" />
-      {pending > 0
-        ? `${pending} queued — the agent will see ${pending === 1 ? "it" : "them"} when it next checks`
-        : "Agent is not listening right now"}
+      {queued ?? "Agent is idle right now"}
     </span>
   );
 }
@@ -262,7 +327,7 @@ function QuestionBar({
   onAsk: (text: string) => void;
   replyTo: Feedback | null;
   onClearReply: () => void;
-  presence: { listening: boolean; pending: number };
+  presence: Presence;
 }) {
   const [q, setQ] = useState("");
   const ask = () => {
@@ -280,6 +345,7 @@ function QuestionBar({
           <span className="text-indigo-500">↩ Replying to agent:</span>
           <span className="min-w-0 flex-1 truncate italic">“{replyTo.text}”</span>
           <button
+            type="button"
             onClick={onClearReply}
             className="rounded px-1 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10"
             title="Cancel reply"
@@ -288,17 +354,23 @@ function QuestionBar({
           </button>
         </div>
       )}
-      <div className="flex items-center gap-2 px-4 py-3">
-        <input
+      <div className="flex items-end gap-2 px-4 py-3">
+        <AutoTextarea
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && !isComposing(e) && ask()}
-          placeholder={
-            replyTo ? "Reply to the agent…" : "Ask your agent about this view…"
-          }
-          className="flex-1 rounded-full border border-black/10 bg-white px-4 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
+          onKeyDown={(e) => {
+            // Enter sends; Shift+Enter is a newline. Never send mid-conversion.
+            if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
+              e.preventDefault();
+              ask();
+            }
+          }}
+          maxRows={8}
+          placeholder={replyTo ? "Reply to the agent…" : "Ask your agent about this view…"}
+          className="flex-1 resize-none rounded-2xl border border-black/10 bg-white px-4 py-2 text-sm leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
         />
         <button
+          type="button"
           onClick={ask}
           disabled={!q.trim()}
           className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
@@ -341,6 +413,7 @@ function TabBar({
             }`}
           >
             <button
+              type="button"
               onClick={() => onSelect(c.id)}
               className="flex max-w-[11rem] items-center gap-1.5"
             >
@@ -361,6 +434,7 @@ function TabBar({
             </button>
             {canvases.length > 1 && (
               <button
+                type="button"
                 onClick={() => onClose(c.id)}
                 title="Close canvas"
                 className="rounded text-slate-400 opacity-0 hover:bg-black/10 hover:text-slate-700 group-hover/tab:opacity-100 dark:hover:bg-white/10 dark:hover:text-slate-200"
@@ -372,6 +446,7 @@ function TabBar({
         );
       })}
       <button
+        type="button"
         onClick={onFork}
         title="Branch the current canvas into a new tab"
         className="ml-1 shrink-0 rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-black/5 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-slate-100"
@@ -384,14 +459,19 @@ function TabBar({
 
 function App() {
   const [theme, toggleTheme] = useTheme();
-  const { canvases, feedback, connected, presence } = useLumenSocket();
+  const { canvases, feedback, connected, presence, readIds } = useLumenSocket();
+  // The user messages an agent reply points back at, so the browser can mark
+  // them "answered" — a stronger receipt than merely "read".
+  const answeredIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const f of feedback) if (f.author === "agent" && f.replyTo) s.add(f.replyTo);
+    return s;
+  }, [feedback]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [viewingSeq, setViewingSeq] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [mode, setMode] = useState(false);
-  const [active, setActive] = useState<{ sid: string; el: HTMLElement } | null>(
-    null,
-  );
+  const [active, setActive] = useState<{ sid: string; el: HTMLElement } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<Feedback | null>(null);
 
@@ -406,10 +486,16 @@ function App() {
 
   const canvasId = activeCanvas?.id ?? null;
   const current = activeCanvas?.current ?? null;
-  const history = activeCanvas?.history ?? [];
+  const history = activeCanvas?.history ?? NO_HISTORY;
 
-  // Switching canvases returns to that tab's live view.
-  useEffect(() => setViewingSeq(null), [canvasId]);
+  // Switching canvases returns to that tab's live view. Resetting during render
+  // rather than in an effect keeps the new tab from painting a frame of the old
+  // tab's history entry.
+  const [viewingCanvas, setViewingCanvas] = useState(canvasId);
+  if (canvasId !== viewingCanvas) {
+    setViewingCanvas(canvasId);
+    setViewingSeq(null);
+  }
 
   const shown = useMemo(() => {
     if (viewingSeq == null) return current;
@@ -419,7 +505,12 @@ function App() {
   const isLive = viewingSeq == null || viewingSeq === current?.seq;
 
   // Leaving comment mode or switching docs closes any open popover.
-  useEffect(() => setActive(null), [mode, shown?.seq]);
+  const popoverKey = `${mode}:${shown?.seq ?? ""}`;
+  const [popoverFor, setPopoverFor] = useState(popoverKey);
+  if (popoverKey !== popoverFor) {
+    setPopoverFor(popoverKey);
+    setActive(null);
+  }
 
   // Feedback scoped to the active canvas — each tab has its own threads.
   const canvasFeedback = useMemo(
@@ -461,28 +552,35 @@ function App() {
     return m;
   }, [feedback]);
 
+  // Both memos below key off the shown render's seq and source, not the whole
+  // doc: a re-render that reuses the same program must not rebuild the diff.
+  const shownSeq = shown?.seq ?? null;
+  const shownUi = shown?.ui ?? null;
+
   // The render immediately preceding the one on screen — the diff baseline.
   const prevDoc = useMemo(() => {
-    if (!shown) return null;
+    if (shownSeq == null) return null;
     let best: RenderDoc | null = null;
     for (const d of history) {
-      if (d.seq < shown.seq && (!best || d.seq > best.seq)) best = d;
+      if (d.seq < shownSeq && (!best || d.seq > best.seq)) best = d;
     }
     return best;
-  }, [history, shown?.seq]);
+  }, [history, shownSeq]);
+
+  const prevUi = prevDoc?.ui ?? null;
 
   // Per-part source diff of the shown render vs. its predecessor.
   const diffMap = useMemo(() => {
     const out: Record<string, PartDiff> = {};
-    if (!shown || !prevDoc) return out;
-    const cur = parseStatements(shown.ui);
-    const prev = parseStatements(prevDoc.ui);
+    if (shownUi == null || prevUi == null || shownSeq == null) return out;
+    const cur = parseStatements(shownUi);
+    const prev = parseStatements(prevUi);
     for (const [id, src] of Object.entries(cur)) {
       const before = id in prev ? prev[id] : null;
-      if (before !== src) out[id] = { before, after: src, seq: shown.seq };
+      if (before !== src) out[id] = { before, after: src, seq: shownSeq };
     }
     return out;
-  }, [shown?.ui, prevDoc?.ui, shown?.seq]);
+  }, [shownUi, prevUi, shownSeq]);
 
   const toggle = useCallback(
     (sid: string, el: HTMLElement) =>
@@ -505,12 +603,7 @@ function App() {
       // thread, so the agent sees the follow-up as answering its own reply.
       const lastAgent = [...canvasFeedback]
         .reverse()
-        .find(
-          (f) =>
-            f.kind === "comment" &&
-            f.statementId === sid &&
-            f.author === "agent",
-        );
+        .find((f) => f.kind === "comment" && f.statementId === sid && f.author === "agent");
       return postFeedback({
         kind: "comment",
         text,
@@ -533,12 +626,19 @@ function App() {
     diffFor,
     add: addComment,
     labelFor,
+    readIds,
+    answeredIds,
   };
 
-  const showFlash = (m: string) => {
+  // Stable, so the callbacks that flash a toast don't change identity each
+  // render. The timer is tracked so a second flash restarts the countdown
+  // instead of being cut short by the first one's pending timeout.
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showFlash = useCallback((m: string) => {
     setFlash(m);
-    setTimeout(() => setFlash(null), 2200);
-  };
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 2200);
+  }, []);
   const post = (url: string, body: unknown) =>
     fetch(url, {
       method: "POST",
@@ -556,12 +656,12 @@ function App() {
         canvasId: canvasId ?? undefined,
         statementId: statementId ?? null,
         label: statementId ? (labels[statementId] ?? statementId) : null,
-        seq: shown?.seq ?? null,
+        seq: shownSeq,
         data,
       });
       showFlash("Sent to the agent");
     },
-    [canvasId, labels, shown?.seq],
+    [canvasId, labels, shownSeq, showFlash],
   );
 
   const clear = () => post("/api/clear", { canvas: canvasId }).catch(() => {});
@@ -618,6 +718,7 @@ function App() {
         <div className="ml-auto flex items-center gap-3 text-sm">
           {!isLive && (
             <button
+              type="button"
               onClick={() => setViewingSeq(null)}
               className="rounded-md bg-indigo-100 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300"
             >
@@ -637,6 +738,7 @@ function App() {
           </span>
           {shown && (
             <button
+              type="button"
               onClick={() => setMode((m) => !m)}
               title="Toggle comment mode — then click any part of the view to comment"
               className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
@@ -660,6 +762,7 @@ function App() {
           )}
           {shown && (
             <button
+              type="button"
               onClick={clear}
               className="rounded-md px-2 py-1 text-xs text-slate-500 hover:bg-black/5 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-slate-100"
             >
@@ -667,6 +770,7 @@ function App() {
             </button>
           )}
           <button
+            type="button"
             onClick={toggleTheme}
             className="rounded-md px-2 py-1 text-base hover:bg-black/5 dark:hover:bg-white/10"
             title="Toggle theme"
@@ -699,6 +803,7 @@ function App() {
                 const activeItem = d.seq === (shown?.seq ?? -1);
                 return (
                   <button
+                    type="button"
                     key={d.seq}
                     onClick={() => setViewingSeq(d.seq)}
                     className={`flex w-full flex-col items-start rounded-lg px-2.5 py-2 text-left transition-colors ${
@@ -710,9 +815,7 @@ function App() {
                     <span className="truncate text-sm font-medium text-slate-700 dark:text-slate-200">
                       {d.title || `Render #${d.seq}`}
                     </span>
-                    <span className="text-xs text-slate-400">
-                      {fmtTime(d.ts)}
-                    </span>
+                    <span className="text-xs text-slate-400">{fmtTime(d.ts)}</span>
                   </button>
                 );
               })}
@@ -723,8 +826,8 @@ function App() {
           <div className="flex min-w-0 flex-1 flex-col">
             {mode && shown && (
               <div className="border-b border-indigo-200/60 bg-indigo-50/70 px-6 py-1.5 text-xs text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
-                Comment mode — hover a part and click the 💬, or click the part
-                itself. Press <kbd>Esc</kbd> to close.
+                Comment mode — hover a part and click the 💬, or click the part itself.
+                Press <kbd>Esc</kbd> to close.
               </div>
             )}
             {errors.length > 0 && shown && (
@@ -761,7 +864,12 @@ function App() {
               </div>
             </main>
             {shown && (
-              <Conversation items={questions} onReply={(m) => setReplyTo(m)} />
+              <Conversation
+                items={questions}
+                onReply={(m) => setReplyTo(m)}
+                readIds={readIds}
+                answeredIds={answeredIds}
+              />
             )}
             {shown && (
               <QuestionBar
@@ -810,8 +918,9 @@ function ExportedView({ doc }: { doc: { ui: string; title: string | null } }) {
   );
 }
 
-const exported = (window as unknown as { __LUMEN_DOC__?: { ui: string; title: string | null } })
-  .__LUMEN_DOC__;
+const exported = (
+  window as unknown as { __LUMEN_DOC__?: { ui: string; title: string | null } }
+).__LUMEN_DOC__;
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

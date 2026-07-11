@@ -309,6 +309,10 @@ export async function runMcp(opts: { host?: string } = {}) {
   }): Promise<any> => {
     const { name, arguments: args } = req.params;
 
+    // Any tool call means the agent is active right now — drives the browser's
+    // "working / idle" presence so a person knows if they'll be heard soon.
+    app.touchAgent();
+
     if (name === "get_ui_guide") {
       return { content: [{ type: "text", text: guide() }] };
     }

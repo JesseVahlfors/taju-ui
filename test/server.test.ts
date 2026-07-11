@@ -102,9 +102,7 @@ describe("feedback", () => {
   });
 
   test("a message defaults to the default canvas", () => {
-    expect(app.addFeedback({ kind: "question", text: "hi" }).canvasId).toBe(
-      DEFAULT_CANVAS,
-    );
+    expect(app.addFeedback({ kind: "question", text: "hi" }).canvasId).toBe(DEFAULT_CANVAS);
   });
 
   test("waitForFeedback resolves as soon as a message arrives", async () => {
@@ -159,6 +157,47 @@ describe("presence", () => {
   test("an agent reply is not something the agent is waiting to read", () => {
     app.addReply({ kind: "question", text: "from the agent" });
     expect(app.pendingFeedback()).toBe(0);
+  });
+
+  test("touchAgent stamps lastActiveTs, surfaced in /api/state", async () => {
+    const before = (await (await fetch(`${app.url}/api/state`)).json()) as {
+      lastActiveTs: number | null;
+    };
+    // Fresh session: the agent has done nothing, so it reads as idle.
+    expect(before.lastActiveTs).toBeNull();
+
+    app.touchAgent();
+    const after = (await (await fetch(`${app.url}/api/state`)).json()) as {
+      lastActiveTs: number | null;
+    };
+    expect(typeof after.lastActiveTs).toBe("number");
+  });
+
+  test("/api/state carries read ids so past messages show a receipt", async () => {
+    app.addFeedback({ kind: "question", text: "read me" });
+    // Not read yet — the agent has not taken delivery.
+    const before = (await (await fetch(`${app.url}/api/state`)).json()) as {
+      readIds: string[];
+    };
+    expect(before.readIds).toEqual([]);
+
+    const [item] = await app.waitForFeedback(10);
+    const after = (await (await fetch(`${app.url}/api/state`)).json()) as {
+      readIds: string[];
+    };
+    expect(after.readIds).toEqual([item!.id]);
+  });
+
+  test("only the human's consumed messages count as read, not agent replies", async () => {
+    app.addFeedback({ kind: "question", text: "q" });
+    app.addReply({ kind: "question", text: "a" });
+    await app.waitForFeedback(10);
+    const state = (await (await fetch(`${app.url}/api/state`)).json()) as {
+      readIds: string[];
+      feedback: Array<{ id: string; author: string }>;
+    };
+    const userId = state.feedback.find((f) => f.author === "user")!.id;
+    expect(state.readIds).toEqual([userId]);
   });
 });
 

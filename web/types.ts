@@ -14,6 +14,10 @@ export type Canvas = {
   createdAt: number;
 };
 
+/** Who is at the other end of the canvas. `lastActiveTs` is when the agent last
+ *  called any tool (null if never this session). */
+export type Presence = { listening: boolean; pending: number; lastActiveTs: number | null };
+
 export type Feedback = {
   id: string;
   author: "user" | "agent";

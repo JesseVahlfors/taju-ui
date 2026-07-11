@@ -1,6 +1,9 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import type React from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Feedback } from "./types";
+import { receiptOf, Receipt } from "./receipts";
+import { AutoTextarea } from "./AutoTextarea";
 import { isComposing } from "./ime";
 
 /** Per-part source diff of the current render vs. its predecessor. */
@@ -19,6 +22,9 @@ export type AnnotateCtx = {
   diffFor: (sid: string) => PartDiff | null;
   add: (sid: string, text: string) => void;
   labelFor: (sid: string) => string;
+  /** Ids of the human's messages the agent has read / answered, for receipts. */
+  readIds: Set<string>;
+  answeredIds: Set<string>;
 };
 
 const Ctx = createContext<AnnotateCtx>({
@@ -30,6 +36,8 @@ const Ctx = createContext<AnnotateCtx>({
   diffFor: () => null,
   add: () => {},
   labelFor: (s) => s,
+  readIds: new Set(),
+  answeredIds: new Set(),
 });
 
 export const AnnotateProvider = Ctx.Provider;
@@ -71,6 +79,12 @@ export function Annotatable({
     !c.mode && !!(e.target as HTMLElement | null)?.closest?.("[data-lumen-input]");
 
   return (
+    // Clicking anywhere on a part opens its comment — a mouse convenience that
+    // cannot become a control: a part wraps arbitrary content, so a role and a
+    // tab stop here would nest the forms and buttons inside it in a widget. The
+    // 💬 button below is the keyboard-reachable equivalent, and it toggles the
+    // same popover.
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- keyboard path is the 💬 button
     <div
       ref={ref}
       className={`lumen-part group/annot relative cursor-pointer rounded-lg transition-colors ${ring}`}
@@ -160,14 +174,18 @@ function DiffCard({ diff }: { diff: PartDiff }) {
 
 export function CommentPopover() {
   const c = useAnnotate();
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(
-    null,
-  );
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const [text, setText] = useState("");
   const sid = c.active?.sid ?? null;
 
-  // Reset the draft whenever a different part is opened.
-  useEffect(() => setText(""), [sid]);
+  // Reset the draft whenever a different part is opened. Adjusting state during
+  // render beats an effect: the popover never paints one frame with the old
+  // part's half-typed comment in it.
+  const [draftFor, setDraftFor] = useState(sid);
+  if (sid !== draftFor) {
+    setDraftFor(sid);
+    setText("");
+  }
 
   // Track the anchor's position through scroll/resize.
   useEffect(() => {
@@ -186,15 +204,16 @@ export function CommentPopover() {
   }, [c.active]);
 
   // Close on Escape or a click outside the popover / any part.
+  const close = c.close;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Escape during composition cancels the conversion, not the popover.
-      if (e.key === "Escape" && !e.isComposing) c.close();
+      if (e.key === "Escape" && !e.isComposing) close();
     };
     const onDown = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
       if (t?.closest?.(".lumen-popover") || t?.closest?.(".lumen-part")) return;
-      c.close();
+      close();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("mousedown", onDown);
@@ -202,7 +221,7 @@ export function CommentPopover() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mousedown", onDown);
     };
-  }, [c.close]);
+  }, [close]);
 
   if (!sid || !pos) return null;
   const comments = c.commentsFor(sid);
@@ -217,13 +236,13 @@ export function CommentPopover() {
     <div
       className="lumen-popover fixed z-[60] flex max-h-[70vh] flex-col overflow-hidden rounded-xl border border-black/10 bg-white shadow-xl shadow-black/10 dark:border-white/10 dark:bg-slate-900"
       style={{ top: pos.top, left: pos.left, width: pos.width }}
-      onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between border-b border-black/5 px-3 py-2 dark:border-white/10">
         <span className="truncate text-xs font-semibold uppercase tracking-wide text-slate-400">
           {c.labelFor(sid)}
         </span>
         <button
+          type="button"
           onClick={c.close}
           className="rounded px-1 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10"
         >
@@ -237,10 +256,7 @@ export function CommentPopover() {
           comments.map((cm) => {
             const agent = cm.author === "agent";
             return (
-              <div
-                key={cm.id}
-                className={`flex gap-2 ${agent ? "flex-row-reverse" : ""}`}
-              >
+              <div key={cm.id} className={`flex gap-2 ${agent ? "flex-row-reverse" : ""}`}>
                 <span
                   className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${
                     agent
@@ -260,23 +276,28 @@ export function CommentPopover() {
                   >
                     {cm.text}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    {agent ? "agent · " : ""}
-                    {fmtTime(cm.ts)}
+                  <p className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
+                    <span>
+                      {agent ? "agent · " : ""}
+                      {fmtTime(cm.ts)}
+                    </span>
+                    {!agent && <Receipt state={receiptOf(cm, c.readIds, c.answeredIds)} />}
                   </p>
                 </div>
               </div>
             );
           })
         ) : diff ? null : (
-          <p className="text-sm text-slate-400">
-            No comments yet. Start the thread below.
-          </p>
+          <p className="text-sm text-slate-400">No comments yet. Start the thread below.</p>
         )}
       </div>
 
       <div className="border-t border-black/5 p-2 dark:border-white/10">
-        <textarea
+        {/* The rule guards against stealing focus on page load. This popover
+            only exists because the human just clicked a part to comment on it,
+            so the comment box is exactly where they meant to land. */}
+        {/* oxlint-disable jsx-a11y/no-autofocus */}
+        <AutoTextarea
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -286,12 +307,15 @@ export function CommentPopover() {
               submit();
             }
           }}
-          rows={2}
+          minRows={2}
+          maxRows={8}
           placeholder="Add a comment…  (Enter to send)"
           className="w-full resize-none rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
         />
+        {/* oxlint-enable jsx-a11y/no-autofocus */}
         <div className="mt-1.5 flex justify-end">
           <button
+            type="button"
             onClick={submit}
             disabled={!text.trim()}
             className="rounded-lg bg-indigo-600 px-3 py-1 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"

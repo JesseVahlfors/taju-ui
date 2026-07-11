@@ -81,7 +81,11 @@ export interface LumenServer {
   url: string;
   port: number;
   /** Render a UI onto a canvas (default: "main"), creating it if needed. */
-  render(ui: string, title?: string | null, canvasId?: string | null): {
+  render(
+    ui: string,
+    title?: string | null,
+    canvasId?: string | null,
+  ): {
     doc: RenderDoc;
     canvasId: string;
   };
@@ -108,6 +112,12 @@ export interface LumenServer {
   /** Whether an agent is blocked in await_feedback right now. */
   isListening(): boolean;
   /**
+   * Record that the agent just did something (called any tool). Drives the
+   * browser's "working / idle" presence — a message typed now is heard soon if
+   * the agent is active, and may wait if it has gone quiet.
+   */
+  touchAgent(): void;
+  /**
    * Called for each message the *human* sends (never for agent replies).
    * Lets a transport that can push — an MCP channel — deliver it without
    * waiting for the agent to poll.
@@ -116,8 +126,12 @@ export interface LumenServer {
   stop(): void;
 }
 
-/** Who is at the other end of the canvas, for the browser to show honestly. */
-export type Presence = { listening: boolean; pending: number };
+/**
+ * Who is at the other end of the canvas, for the browser to show honestly.
+ * `lastActiveTs` is when the agent last called any tool (null if never this
+ * session); the browser turns it into a "working / idle" state on a local clock.
+ */
+export type Presence = { listening: boolean; pending: number; lastActiveTs: number | null };
 
 export function createServer(
   opts: { port?: number; host?: string; statePath?: string | null } = {},
@@ -135,6 +149,9 @@ export function createServer(
   const FEEDBACK_CAP = 200;
   const waiters: Array<(items: FeedbackItem[]) => void> = [];
   const userFeedbackSubs: Array<(item: FeedbackItem) => void> = [];
+  // When the agent last called any tool. Ephemeral — a fresh session starts
+  // "idle" until the first tool call, which is honest.
+  let lastActiveTs: number | null = null;
 
   // Restore the previous session, if any, before serving a single request.
   const statePath = resolveStatePath(opts.statePath);
@@ -188,7 +205,12 @@ export function createServer(
 
       // --- REST API ----------------------------------------------------------
       if (path === "/api/state") {
-        return json({ canvases: listCanvases(), feedback, ...presence() });
+        return json({
+          canvases: listCanvases(),
+          feedback,
+          readIds: readIds(),
+          ...presence(),
+        });
       }
       if (path === "/api/prompt") {
         return new Response(guide(), {
@@ -214,7 +236,11 @@ export function createServer(
           title?: string | null;
         };
         try {
-          const canvas = fork(body.from ?? DEFAULT_CANVAS, body.to ?? null, body.title ?? null);
+          const canvas = fork(
+            body.from ?? DEFAULT_CANVAS,
+            body.to ?? null,
+            body.title ?? null,
+          );
           return json({ ok: true, canvas: canvas.id });
         } catch (e) {
           return json({ ok: false, error: (e as Error).message }, 400);
@@ -329,10 +355,9 @@ export function createServer(
           headers: { "content-type": "text/html; charset=utf-8" },
         });
       }
-      return new Response(
-        "lumen: web assets not built yet. Run `bun run build` first.",
-        { status: 503 },
-      );
+      return new Response("lumen: web assets not built yet. Run `bun run build` first.", {
+        status: 503,
+      });
     },
     websocket: {
       open(ws) {
@@ -342,6 +367,7 @@ export function createServer(
             type: "init",
             canvases: listCanvases(),
             feedback,
+            readIds: readIds(),
             ...presence(),
           }),
         );
@@ -364,7 +390,17 @@ export function createServer(
   }
 
   function presence(): Presence {
-    return { listening: waiters.length > 0, pending: pendingCount() };
+    return { listening: waiters.length > 0, pending: pendingCount(), lastActiveTs };
+  }
+
+  // Ids of the human's messages the agent has already read (consumed). The
+  // browser turns these into "read" receipts; ids that scroll out of the buffer
+  // simply stop mattering.
+  function readIds(): string[] {
+    return feedback
+      .slice(0, consumed)
+      .filter((f) => f.author === "user")
+      .map((f) => f.id);
   }
 
   /**
@@ -484,7 +520,14 @@ export function createServer(
     consumed = feedback.length;
     // The cursor must survive a restart too, or the agent is handed every past
     // message again the next time it polls.
-    if (pending.length) saver.schedule();
+    if (pending.length) {
+      saver.schedule();
+      // The agent is taking delivery now: tell the browser to mark these read.
+      server.publish(
+        "doc",
+        JSON.stringify({ type: "read", ids: pending.map((p) => p.id) }),
+      );
+    }
     return pending;
   }
 
@@ -527,7 +570,7 @@ export function createServer(
     }
     if (waiters.length) {
       const batch = takePending();
-      waiters.splice(0).forEach((w) => w(batch));
+      for (const w of waiters.splice(0)) w(batch);
     }
     return item;
   }
@@ -576,6 +619,10 @@ export function createServer(
     waitForFeedback,
     pendingFeedback: pendingCount,
     isListening: () => waiters.length > 0,
+    touchAgent: () => {
+      lastActiveTs = Date.now();
+      broadcastPresence();
+    },
     onUserFeedback: (cb) => void userFeedbackSubs.push(cb),
     stop: () => {
       saver.flush();
