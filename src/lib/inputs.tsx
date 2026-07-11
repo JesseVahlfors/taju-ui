@@ -2,6 +2,8 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useId,
+  useRef,
   useState,
 } from "react";
 import { z } from "zod";
@@ -42,10 +44,13 @@ function useField<T>(name: string, initial: T): [T, (v: T) => void, boolean] {
   const form = useContext(FormCtx);
   const [local, setLocal] = useState<T>(initial);
   const seed = form?.set;
+  // Read through a ref: a re-render that changes `initial` must not re-seed and
+  // clobber what the human has already typed into the field.
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
   // Seed the form with the field's default so an untouched field still submits.
   useEffect(() => {
-    seed?.(name, initial);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    seed?.(name, initialRef.current);
   }, [name, seed]);
   const value = form && name in form.values ? (form.values[name] as T) : local;
   const set = (v: T) => {
@@ -55,8 +60,7 @@ function useField<T>(name: string, initial: T): [T, (v: T) => void, boolean] {
   return [value, set, form?.done ?? false];
 }
 
-const labelCls =
-  "mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200";
+const labelCls = "mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200";
 const fieldCls =
   "w-full rounded-lg border border-black/10 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none disabled:opacity-60 dark:border-white/10 dark:bg-slate-800 dark:text-slate-100";
 
@@ -166,11 +170,17 @@ const TextInput = defineComponent({
     value: z.string().optional().describe("Initial value"),
   }),
   component: ({ props }: R) => {
+    const id = useId();
     const [value, set, done] = useField(props.name, props.value ?? "");
     return (
       <Field>
-        {props.label && <label className={labelCls}>{props.label}</label>}
+        {props.label && (
+          <label htmlFor={id} className={labelCls}>
+            {props.label}
+          </label>
+        )}
         <input
+          id={id}
           type="text"
           value={value}
           disabled={done}
@@ -194,11 +204,17 @@ const Textarea = defineComponent({
     rows: z.number().optional().describe("Default 4"),
   }),
   component: ({ props }: R) => {
+    const id = useId();
     const [value, set, done] = useField(props.name, props.value ?? "");
     return (
       <Field>
-        {props.label && <label className={labelCls}>{props.label}</label>}
+        {props.label && (
+          <label htmlFor={id} className={labelCls}>
+            {props.label}
+          </label>
+        )}
         <textarea
+          id={id}
           value={value}
           rows={props.rows ?? 4}
           disabled={done}
@@ -221,12 +237,18 @@ const Select = defineComponent({
     value: z.string().optional().describe("Initially selected option"),
   }),
   component: ({ props }: R) => {
+    const id = useId();
     const options: string[] = props.options ?? [];
     const [value, set, done] = useField(props.name, props.value ?? options[0] ?? "");
     return (
       <Field>
-        {props.label && <label className={labelCls}>{props.label}</label>}
+        {props.label && (
+          <label htmlFor={id} className={labelCls}>
+            {props.label}
+          </label>
+        )}
         <select
+          id={id}
           value={value}
           disabled={done}
           onChange={(e) => set(e.target.value)}
@@ -245,8 +267,7 @@ const Select = defineComponent({
 
 const Checkbox = defineComponent({
   name: "Checkbox",
-  description:
-    "A checkbox inside a Form. Submits a boolean under `name`.",
+  description: "A checkbox inside a Form. Submits a boolean under `name`.",
   props: z.object({
     name: z.string().describe("Key this value is submitted under"),
     label: z.string(),
@@ -313,8 +334,7 @@ const RadioGroup = defineComponent({
 
 const Slider = defineComponent({
   name: "Slider",
-  description:
-    "A numeric range slider inside a Form. Submits a number under `name`.",
+  description: "A numeric range slider inside a Form. Submits a number under `name`.",
   props: z.object({
     name: z.string().describe("Key this value is submitted under"),
     label: z.string().optional(),
@@ -324,18 +344,24 @@ const Slider = defineComponent({
     value: z.number().optional().describe("Initial value, default `min`"),
   }),
   component: ({ props }: R) => {
+    const id = useId();
     const min = props.min ?? 0;
     const max = props.max ?? 100;
     const [value, set, done] = useField(props.name, props.value ?? min);
     return (
       <Field>
         <div className="mb-1 flex items-baseline justify-between">
-          {props.label && <label className={labelCls}>{props.label}</label>}
+          {props.label && (
+            <label htmlFor={id} className={labelCls}>
+              {props.label}
+            </label>
+          )}
           <span className="text-sm tabular-nums text-slate-500 dark:text-slate-400">
             {value}
           </span>
         </div>
         <input
+          id={id}
           type="range"
           min={min}
           max={max}

@@ -81,10 +81,7 @@ async function main() {
         console.error("Usage: lumen render <file|->");
         process.exit(1);
       }
-      const ui =
-        src === "-"
-          ? await Bun.stdin.text()
-          : await Bun.file(src).text();
+      const ui = src === "-" ? await Bun.stdin.text() : await Bun.file(src).text();
       const title = flag(args, "--title") ?? null;
       const canvas = flag(args, "--canvas") ?? null;
       const url = `${baseUrl(args)}/api/render`;

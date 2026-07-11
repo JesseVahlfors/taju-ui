@@ -104,9 +104,7 @@ const Diff = defineComponent({
               <span className="w-10 shrink-0 select-none pr-2 text-right text-xs text-slate-600">
                 {l.newNo ?? ""}
               </span>
-              <span className="w-4 shrink-0 select-none text-center">
-                {SIGIL[l.kind]}
-              </span>
+              <span className="w-4 shrink-0 select-none text-center">{SIGIL[l.kind]}</span>
               <span className="whitespace-pre pr-4">
                 {l.kind === "hunk" || l.kind === "meta"
                   ? l.text
@@ -129,9 +127,7 @@ type TreeNode = {
 };
 
 /** Fold `a/b/c.ts` paths into a nested tree; a status marks the leaf only. */
-export function buildTree(
-  items: Array<{ path: string; status?: string }>,
-): TreeNode {
+export function buildTree(items: Array<{ path: string; status?: string }>): TreeNode {
   const root: TreeNode = { name: "", children: new Map() };
   for (const { path, status } of items) {
     const parts = path.split("/").filter(Boolean);
@@ -262,9 +258,7 @@ const Terminal = defineComponent({
           {props.command && (
             <div className="mb-1 flex gap-2">
               <span className="select-none text-emerald-400">$</span>
-              <span className="whitespace-pre-wrap text-slate-100">
-                {props.command}
-              </span>
+              <span className="whitespace-pre-wrap text-slate-100">{props.command}</span>
             </div>
           )}
           <pre className="whitespace-pre-wrap break-words text-slate-400">
@@ -392,9 +386,7 @@ const Checklist = defineComponent({
           >
             {it.label}
           </span>
-          {it.note && (
-            <span className="text-xs text-slate-400">— {it.note}</span>
-          )}
+          {it.note && <span className="text-xs text-slate-400">— {it.note}</span>}
         </li>
       ))}
     </ul>

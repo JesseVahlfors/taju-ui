@@ -35,7 +35,11 @@ const doc = (ui: string, title: string | null = "Report") => ({
 
 describe("buildStandaloneHtml", () => {
   test("inlines the script and stylesheet so nothing is fetched", () => {
-    const html = buildStandaloneHtml(fakeDist("console.log(1)"), doc("root = Page()"), "main");
+    const html = buildStandaloneHtml(
+      fakeDist("console.log(1)"),
+      doc("root = Page()"),
+      "main",
+    );
     expect(html).toContain("console.log(1)");
     expect(html).toContain(".x{color:red}");
     expect(html).not.toContain("./assets/app.js");
@@ -73,12 +77,18 @@ describe("buildStandaloneHtml", () => {
   });
 
   test("the title falls back to the canvas name and is HTML-escaped", () => {
-    const named = buildStandaloneHtml(fakeDist("0"), doc("root = Page()", null), "My <canvas>");
+    const named = buildStandaloneHtml(
+      fakeDist("0"),
+      doc("root = Page()", null),
+      "My <canvas>",
+    );
     expect(named).toContain("<title>My &lt;canvas&gt; · lumen</title>");
   });
 
   test("a dist without built assets fails loudly rather than emitting a broken page", () => {
-    expect(() => buildStandaloneHtml("/no/such/dist", doc("root = Page()"), "main")).toThrow();
+    expect(() =>
+      buildStandaloneHtml("/no/such/dist", doc("root = Page()"), "main"),
+    ).toThrow();
   });
 });
 

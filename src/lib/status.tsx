@@ -25,9 +25,7 @@ const Spinner = defineComponent({
         className="h-5 w-5 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent"
       />
       {props.label && (
-        <span className="text-sm text-slate-500 dark:text-slate-400">
-          {props.label}
-        </span>
+        <span className="text-sm text-slate-500 dark:text-slate-400">{props.label}</span>
       )}
     </div>
   ),
@@ -78,9 +76,7 @@ const Empty = defineComponent({
         {props.icon ?? "📭"}
       </span>
       <div>
-        <p className="font-semibold text-slate-800 dark:text-slate-100">
-          {props.title}
-        </p>
+        <p className="font-semibold text-slate-800 dark:text-slate-100">{props.title}</p>
         {props.description && (
           <p className="mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
             {props.description}

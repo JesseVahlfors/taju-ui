@@ -1,4 +1,3 @@
-import React from "react";
 import { colorAt } from "./palette";
 
 export type Datum = { label?: string; value?: number; color?: string };
@@ -33,8 +32,7 @@ function labelsOf(series: Series[]): string[] {
 const seriesColor = (s: Series, i: number) => s.color || colorAt(i);
 
 /** A chart is multi-series when it has more than one, or its one is named. */
-const isMulti = (series: Series[]) =>
-  series.length > 1 || !!series[0]?.name;
+const isMulti = (series: Series[]) => series.length > 1 || !!series[0]?.name;
 
 function Legend({ series }: { series: Series[] }) {
   if (!isMulti(series)) return null;
@@ -273,6 +271,15 @@ export function Donut({ data }: { data: Datum[] }) {
   return (
     <div className="flex flex-wrap items-center gap-6">
       <svg viewBox="0 0 160 160" className="h-40 w-40 -rotate-90">
+        <title>
+          {rows.length
+            ? `Donut chart: ${rows
+                .map(
+                  (d) => `${d.label ?? "?"} ${Math.round((num(d.value) / total) * 100)}%`,
+                )
+                .join(", ")}`
+            : "Empty donut chart"}
+        </title>
         {rows.map((d, i) => {
           const frac = num(d.value) / total;
           const len = frac * circ;
@@ -300,9 +307,7 @@ export function Donut({ data }: { data: Datum[] }) {
               className="inline-block h-3 w-3 rounded-sm"
               style={{ backgroundColor: d.color || colorAt(i) }}
             />
-            <span className="text-slate-600 dark:text-slate-300">
-              {d.label ?? ""}
-            </span>
+            <span className="text-slate-600 dark:text-slate-300">{d.label ?? ""}</span>
             <span className="font-medium tabular-nums text-slate-900 dark:text-slate-100">
               {Math.round((num(d.value) / total) * 100)}%
             </span>
@@ -315,13 +320,7 @@ export function Donut({ data }: { data: Datum[] }) {
 
 /* --------------------------------------------------------------- sparkline */
 
-export function Sparkline({
-  values,
-  color,
-}: {
-  values: number[];
-  color?: string;
-}) {
+export function Sparkline({ values, color }: { values: number[]; color?: string }) {
   const vs = (Array.isArray(values) ? values : []).map((v) => num(v));
   if (vs.length < 2) return null;
   const h = 32;
@@ -367,6 +366,7 @@ export function Gauge({
   return (
     <div className="relative w-full max-w-[220px]">
       <svg viewBox="0 0 160 90" className="w-full">
+        <title>{`Gauge: ${num(value)} of ${num(max)}`}</title>
         <path
           d={`M 20 80 A ${R} ${R} 0 0 1 140 80`}
           fill="none"
@@ -413,12 +413,11 @@ export function Heatmap({
         {cols.length > 0 && (
           <thead>
             <tr>
-              <th />
+              {/* The corner cell labels nothing — a bare `th` would promise a
+                  header that isn't there. */}
+              <td />
               {Array.from({ length: width }, (_, i) => (
-                <th
-                  key={i}
-                  className="px-1 font-medium text-slate-500 dark:text-slate-400"
-                >
+                <th key={i} className="px-1 font-medium text-slate-500 dark:text-slate-400">
                   {cols[i] ?? ""}
                 </th>
               ))}

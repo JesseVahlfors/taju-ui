@@ -9,6 +9,8 @@ import type { KeyboardEvent } from "react";
  * `keyCode === 229` is the pre-`isComposing` spelling some browsers still use.
  */
 export function isComposing(e: KeyboardEvent): boolean {
-  return (e.nativeEvent as unknown as { isComposing?: boolean }).isComposing === true ||
-    e.keyCode === 229;
+  return (
+    (e.nativeEvent as unknown as { isComposing?: boolean }).isComposing === true ||
+    e.keyCode === 229
+  );
 }

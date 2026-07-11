@@ -40,12 +40,12 @@ export function buildStandaloneHtml(
   canvasTitle: string,
 ): string {
   const shell = readFileSync(`${distDir}/index.html`, "utf8");
-  const asset = (rel: string) => readFileSync(`${distDir}/${rel.replace(/^\.?\//, "")}`, "utf8");
+  const asset = (rel: string) =>
+    readFileSync(`${distDir}/${rel.replace(/^\.?\//, "")}`, "utf8");
 
   let html = shell.replace(
     /<script[^>]*src="([^"]+)"[^>]*><\/script>/,
-    (_m, src: string) =>
-      `<script type="module">\n${escapeScript(asset(src))}\n</script>`,
+    (_m, src: string) => `<script type="module">\n${escapeScript(asset(src))}\n</script>`,
   );
   html = html.replace(
     /<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/,

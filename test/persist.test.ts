@@ -81,10 +81,7 @@ describe("persistence across restarts", () => {
       expect(second.current()?.ui).toBe("root = Card()");
       expect(second.current("scratch")?.ui).toBe("root = Stat()");
       // History is what makes the rail useful after a restart.
-      expect(second.listCanvases()[0]!.history.map((d) => d.title)).toEqual([
-        "two",
-        "one",
-      ]);
+      expect(second.listCanvases()[0]!.history.map((d) => d.title)).toEqual(["two", "one"]);
       // seq keeps climbing, so a restored render is never confused with a new one.
       expect(second.render("root = Page()", null, null).doc.seq).toBe(4);
     } finally {

@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "react", "jsx-a11y", "unicorn", "oxc", "import"],
+  "categories": {
+    "correctness": "error"
+  },
+  "ignorePatterns": ["dist/**", "node_modules/**"],
+  "env": {
+    "builtin": true,
+    "browser": true
+  },
+  "rules": {
+    "no-unused-vars": "error",
+    "prefer-const": "error",
+    "typescript/consistent-type-imports": "error",
+    "react-hooks/exhaustive-deps": "error",
+
+    "jsx-a11y/click-events-have-key-events": "error",
+    "jsx-a11y/no-static-element-interactions": "error",
+    "jsx-a11y/no-autofocus": "error",
+    "jsx-a11y/alt-text": "error",
+
+    "typescript/no-explicit-any": "off",
+    "typescript/no-non-null-assertion": "off",
+    "react/no-array-index-key": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/control-has-associated-label": "off"
+  }
+}
