@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest a component, a language feature, or a change to how lumen works.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: >
+        Describe the situation, not the solution. What does the agent want to
+        show, or what does the human want to do, that lumen makes hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you have in mind
+      description: >
+        If it's a component, a sketch of its props helps. If it's a language or
+        behavior change, an example program helps.
+      render: text
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you've tried instead
+      description: How do you work around this today with the existing components?
