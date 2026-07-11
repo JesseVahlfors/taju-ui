@@ -2,10 +2,16 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { skillDoc } from "../lib/skill";
 
 /**
  * `lumen setup` registers lumen as an MCP server so Claude Code spawns it for
  * you — no `lumen serve` in a spare terminal.
+ *
+ * It also installs a `lumen` skill. The MCP server's `instructions` tell the
+ * agent *when* to render; they have to stay short because they sit in the system
+ * prompt every turn. The skill holds the OpenUI Lang guide and the worked
+ * recipes, and is read only when the agent is about to render.
  *
  * It cannot do the last step. Channels are opt-in per session and there is no
  * settings key for it: "Being in `.mcp.json` isn't enough to push messages: a
@@ -44,7 +50,7 @@ export function mergeMcpServers(
   entry: McpEntry,
 ): Record<string, any> {
   const base = existing ?? {};
-  return { ...base, mcpServers: { ...(base.mcpServers ?? {}), [name]: entry } };
+  return { ...base, mcpServers: { ...base.mcpServers, [name]: entry } };
 }
 
 /** Pre-approve the project server so Claude Code does not prompt on first run. */
@@ -65,17 +71,31 @@ export function readJson(path: string): Record<string, any> | null {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     // Missing is normal. Malformed is not — refuse rather than overwrite it.
-    if (existsSync(path)) throw new Error(`${path} is not valid JSON; fix or move it first`);
+    if (existsSync(path))
+      throw new Error(`${path} is not valid JSON; fix or move it first`);
     return null;
   }
 }
 
-function writeJson(path: string, value: unknown, dryRun: boolean): void {
+function writeText(path: string, body: string, dryRun: boolean): void {
   if (dryRun) return;
   mkdirSync(dirname(path), { recursive: true });
-  // Never destroy a config we did not write. The backup is the undo button.
+  // Never destroy a file we did not write. The backup is the undo button.
   if (existsSync(path)) copyFileSync(path, `${path}.bak`);
-  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+  writeFileSync(path, body);
+}
+
+function writeJson(path: string, value: unknown, dryRun: boolean): void {
+  writeText(path, `${JSON.stringify(value, null, 2)}\n`, dryRun);
+}
+
+/**
+ * Where Claude Code looks for skills: `.claude/skills/<name>/SKILL.md`, under
+ * the project or the home directory depending on scope.
+ */
+export function skillPath(scope: Scope, cwd: string, home: string): string {
+  const base = scope === "user" ? home : cwd;
+  return join(base, ".claude", "skills", SERVER_NAME, "SKILL.md");
 }
 
 export type SetupResult = { written: string[]; command: string };
@@ -110,6 +130,11 @@ export function runSetup(opts: {
     written.push(settings);
   }
 
+  // Last, so a malformed config aborts before we drop a skill next to it.
+  const skill = skillPath(opts.scope, cwd, home);
+  writeText(skill, skillDoc(), !!opts.dryRun);
+  written.push(skill);
+
   return {
     written,
     command: `claude --dangerously-load-development-channels server:${SERVER_NAME}`,
@@ -122,7 +147,8 @@ export function setupReport(result: SetupResult, dryRun: boolean): string {
     `${verb}:`,
     ...result.written.map((p) => `  ${p}`),
     "",
-    "Claude Code now spawns lumen for you — no `lumen serve` needed.",
+    "Claude Code now spawns lumen for you — no `lumen serve` needed. The skill",
+    "teaches it OpenUI Lang and when a diff, a plan or a chart beats prose.",
     "",
     "To let lumen push the human's messages into your session (channels), start",
     "Claude Code with:",

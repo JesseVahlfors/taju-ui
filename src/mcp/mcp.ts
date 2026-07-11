@@ -12,6 +12,7 @@ import {
   type LumenServer,
 } from "../server/app";
 import { buildStandaloneHtml } from "../server/export";
+import { serverInstructions } from "../lib/instructions";
 import { guide } from "../lib/library";
 import { validate } from "../lib/validate";
 
@@ -27,10 +28,7 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", ""]);
  * moment lumen is bound to a public interface with `--host`. Default on for a
  * localhost bind, off otherwise, and `LUMEN_CHANNEL` overrides either way.
  */
-export function channelEnabled(
-  host: string | undefined,
-  env: string | undefined,
-): boolean {
+export function channelEnabled(host: string | undefined, env: string | undefined): boolean {
   if (env === "0" || env === "off") return false;
   if (env === "1" || env === "on") return true;
   return LOCAL_HOSTS.has(host ?? "");
@@ -56,13 +54,9 @@ export async function runMcp(opts: { host?: string } = {}) {
         // Harmless on clients that do not implement channels.
         ...(useChannel ? { experimental: { "claude/channel": {} } } : {}),
       },
-      instructions: useChannel
-        ? 'Messages the human types in the lumen browser arrive as <channel source="lumen" ...> ' +
-          "events, with the canvas and, for a comment, the part id they target. " +
-          "Answer with reply_feedback, passing the message_id from the tag as reply_to, " +
-          "and/or update the view with render_ui. Call await_feedback if you want to block " +
-          "and wait for the next message rather than acting on this one."
-        : undefined,
+      // Always sent, channel or not: this is where lumen tells the agent to
+      // reach for the canvas instead of narrating into the terminal.
+      instructions: serverInstructions({ url: app.url, channel: useChannel }),
     },
   );
 
@@ -121,7 +115,7 @@ export async function runMcp(opts: { host?: string } = {}) {
             ui: {
               type: "string",
               description:
-                "A complete OpenUI Lang program, e.g.\nroot = Page(\"Report\", [s])\ns = Stat(\"Revenue\", \"$1.2M\", \"+12%\", \"up\")",
+                'A complete OpenUI Lang program, e.g.\nroot = Page("Report", [s])\ns = Stat("Revenue", "$1.2M", "+12%", "up")',
             },
             title: {
               type: "string",
@@ -155,7 +149,7 @@ export async function runMcp(opts: { host?: string } = {}) {
             to: {
               type: "string",
               description:
-                "Optional id/name for the new canvas. If omitted, one is derived (e.g. \"main-2\").",
+                'Optional id/name for the new canvas. If omitted, one is derived (e.g. "main-2").',
             },
             title: {
               type: "string",
@@ -194,7 +188,7 @@ export async function runMcp(opts: { host?: string } = {}) {
           properties: {
             path: {
               type: "string",
-              description: "Where to write the file, e.g. \"./report.html\".",
+              description: 'Where to write the file, e.g. "./report.html".',
             },
             canvas: {
               type: "string",
@@ -323,9 +317,7 @@ export async function runMcp(opts: { host?: string } = {}) {
       const canvas = (args as any)?.canvas ? String((args as any).canvas) : null;
       app.clear(canvas);
       return {
-        content: [
-          { type: "text", text: `Cleared the ${canvas ?? "main"} canvas.` },
-        ],
+        content: [{ type: "text", text: `Cleared the ${canvas ?? "main"} canvas.` }],
       };
     }
 
@@ -497,9 +489,7 @@ export async function runMcp(opts: { host?: string } = {}) {
           content: [{ type: "text", text: "Error: `text` is empty." }],
         };
       }
-      const replyTo = (args as any)?.reply_to
-        ? String((args as any).reply_to)
-        : null;
+      const replyTo = (args as any)?.reply_to ? String((args as any).reply_to) : null;
       const target = replyTo ? app.getFeedback(replyTo) : undefined;
       const explicitSid = (args as any)?.statement_id
         ? String((args as any).statement_id)

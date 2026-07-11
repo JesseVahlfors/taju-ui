@@ -51,6 +51,16 @@ you never run `lumen serve` yourself. It merges into an existing config (backing
 it up first) and pre-approves the server so there's no first-run prompt. Pass
 `--dry-run` to see what it would write.
 
+It also installs a `lumen` skill at `.claude/skills/lumen/SKILL.md` (`~/.claude`
+with `--user`), holding the OpenUI Lang guide and worked recipes for the cases
+where a view beats prose. That pairs with the instructions the MCP server sends
+on connect, which are what make the agent reach for the canvas **unprompted** —
+rendering a `Diff` when it explains a change, `Steps` for a plan, a `Choice`
+when it needs you to decide — instead of waiting to be asked. The split is
+deliberate: the instructions are short because they sit in the system prompt
+every turn; the skill is long because it is read only when the agent is about to
+render.
+
 It then prints the one thing it cannot do for you:
 
 ```bash
@@ -74,14 +84,18 @@ To register it by hand instead, add to `~/.claude.json` (or a project
   "mcpServers": {
     "lumen": {
       "command": "bun",
-      "args": ["/home/s9k/Documents/s9k/lumen/src/cli/lumen.ts", "mcp"],
+      "args": ["/absolute/path/to/lumen/src/cli/lumen.ts", "mcp"],
       "env": { "LUMEN_PORT": "4123" }
     }
   }
 }
 ```
 
-Then just ask your agent to *"show me X with lumen"*. It will:
+Registered by hand you get the tools and the instructions, but not the skill —
+copy it in with `lumen setup` when you want one.
+
+Then just work as usual, or ask for a view explicitly (*"show me X with lumen"*).
+Either way the agent will:
 
 1. call **`get_ui_guide`** to learn the component vocabulary,
 2. call **`render_ui`** with an OpenUI Lang program,

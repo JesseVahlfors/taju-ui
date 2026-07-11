@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +16,7 @@ import {
   readJson,
   runSetup,
   SERVER_NAME,
+  skillPath,
 } from "../src/cli/setup";
 
 const dirs: string[] = [];
@@ -58,8 +66,9 @@ describe("mergeMcpServers", () => {
 
 describe("mergeEnabledServers", () => {
   test("appends to an existing approval list", () => {
-    expect(mergeEnabledServers({ enabledMcpjsonServers: ["github"] }, SERVER_NAME))
-      .toEqual({ enabledMcpjsonServers: ["github", "lumen"] });
+    expect(mergeEnabledServers({ enabledMcpjsonServers: ["github"] }, SERVER_NAME)).toEqual(
+      { enabledMcpjsonServers: ["github", "lumen"] },
+    );
   });
 
   test("is idempotent", () => {
@@ -132,9 +141,46 @@ describe("runSetup", () => {
   test("dry run reports the paths but writes nothing", () => {
     const cwd = tmp();
     const result = runSetup({ scope: "project", port: 4123, cwd, dryRun: true });
-    expect(result.written).toHaveLength(2);
+    expect(result.written).toHaveLength(3);
     expect(existsSync(join(cwd, ".mcp.json"))).toBe(false);
     expect(existsSync(join(cwd, ".claude"))).toBe(false);
+  });
+
+  // The skill is how the agent learns OpenUI Lang without burning system-prompt
+  // tokens on it, so setup is the only thing that installs it.
+  test("project scope installs the skill where Claude Code looks for it", () => {
+    const cwd = tmp();
+    runSetup({ scope: "project", port: 4123, cwd });
+    const path = join(cwd, ".claude", "skills", "lumen", "SKILL.md");
+    const body = readFileSync(path, "utf8");
+    expect(body.startsWith("---\nname: lumen\n")).toBe(true);
+    expect(body).toContain("render_ui");
+  });
+
+  test("user scope installs the skill under the home directory", () => {
+    const cwd = tmp();
+    const home = tmp();
+    const result = runSetup({ scope: "user", port: 4123, cwd, home });
+    expect(result.written).toContain(skillPath("user", cwd, home));
+    expect(existsSync(join(home, ".claude", "skills", "lumen", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(cwd, ".claude"))).toBe(false);
+  });
+
+  // A user who edited SKILL.md gets it back from the .bak, same as a config.
+  test("re-running backs up a skill it is about to replace", () => {
+    const cwd = tmp();
+    runSetup({ scope: "project", port: 4123, cwd });
+    const path = join(cwd, ".claude", "skills", "lumen", "SKILL.md");
+    writeFileSync(path, "hand-edited");
+    runSetup({ scope: "project", port: 4123, cwd });
+    expect(readFileSync(`${path}.bak`, "utf8")).toBe("hand-edited");
+  });
+
+  test("a malformed config aborts before the skill is written", () => {
+    const cwd = tmp();
+    writeFileSync(join(cwd, ".mcp.json"), "{ broken");
+    expect(() => runSetup({ scope: "project", port: 4123, cwd })).toThrow();
+    expect(existsSync(join(cwd, ".claude", "skills"))).toBe(false);
   });
 
   test("a malformed existing config aborts before anything is written", () => {
