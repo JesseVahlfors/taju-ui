@@ -130,7 +130,8 @@ it with `--dangerously-load-development-channels server:lumen`.
 The push is **on for a localhost bind and off otherwise**. A channel puts text in
 front of the agent that it never asked for, so exposing the Ask bar to a network
 with `--host 0.0.0.0` would hand anyone who can reach it a prompt-injection
-channel. `LUMEN_CHANNEL=1` forces it on, `0` off.
+channel. `LUMEN_CHANNEL=1` forces it on, `0` off. See [Security](#security) for
+why the localhost bind alone is not what makes this safe.
 
 **Polling (fallback).** Without channels, the agent only receives messages while
 blocked in `await_feedback`. The Ask bar says which it is — *“Agent is listening”*
@@ -230,7 +231,8 @@ lumen prompt                           Print the OpenUI Lang guide + catalog
 ```
 
 Env: `LUMEN_PORT` (default `4123`), `LUMEN_OPEN` (`0` = never open a browser, `1` = force),
-`LUMEN_STATE` (snapshot path, default `~/.lumen/state.json`; `0` disables persistence).
+`LUMEN_STATE` (snapshot path, default `~/.lumen/state.json`; `0` disables persistence),
+`LUMEN_ALLOWED_HOSTS` (extra `Host` values to accept — see [Security](#security)).
 
 ### Export — keep a view after the server is gone
 
@@ -255,6 +257,44 @@ so it isn't handed every past message again on the next `await_feedback`.
 Writes are debounced and atomic. Set `LUMEN_STATE=0` to run purely in memory.
 
 ---
+
+## Security
+
+lumen binds to `localhost`, but **a localhost bind is not a trust boundary** —
+it keeps lumen off the network, not away from your browser. Any page you happen
+to have open can send requests to `http://localhost:4123`; WebSockets aren't
+covered by the same-origin policy at all, and a `text/plain` POST is a CORS
+*simple request* that needs no preflight. Left open, a page on `evil.example`
+could read every canvas and the entire human⇄agent thread over `/ws`, and POST
+`/api/feedback` to speak into your agent's session.
+
+So lumen treats the **origin** as the boundary (`src/server/guard.ts`):
+
+- **Every request and WebSocket upgrade is origin-checked.** A browser always
+  sends `Origin` on cross-origin requests, on POSTs and on WS handshakes; lumen
+  requires it to match the `Host` the request arrived on. That is the
+  same-origin rule, and it needs no configuration — `localhost`, `127.0.0.1` and
+  a LAN address all work. The opaque `null` origin is never trusted.
+- **`Host` is pinned to loopback**, so a page whose DNS points at `127.0.0.1`
+  (DNS rebinding) is refused too. Set `LUMEN_ALLOWED_HOSTS=a.example,b.example`
+  if you front lumen with a reverse proxy.
+- **POST bodies must be `application/json`.** That takes the request out of the
+  CORS simple-request set, so the browser has to preflight — and lumen answers
+  no preflight, because it publishes no CORS headers.
+- A request with **no `Origin`** is allowed: that's a non-browser client (the
+  lumen CLI, curl), which this cannot defend against anyway — a program making
+  raw requests sets whatever headers it likes.
+
+`test/guard.test.ts` pins all of the above, including the four end-to-end
+attacks it prevents.
+
+Beyond that: lumen makes **no network calls and needs no API keys** — the agent
+is the model. Rendered output is data, not code: `render_ui` parses OpenUI Lang
+and renders a fixed component set; there is no `eval` and no raw-HTML sink.
+Exported HTML is inert by construction (no websocket, no submit or comment
+providers).
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## How it works
 

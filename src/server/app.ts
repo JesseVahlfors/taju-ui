@@ -3,6 +3,7 @@ import type { Server } from "bun";
 import { guide } from "../lib/library";
 import { createSaver, load, resolveStatePath } from "./persist";
 import { buildStandaloneHtml, exportFilename, type ExportFormat } from "./export";
+import { guard } from "./guard";
 
 export type RenderDoc = {
   seq: number;
@@ -173,6 +174,11 @@ export function createServer(
     async fetch(req, srv): Promise<Response | undefined> {
       const url = new URL(req.url);
       const path = url.pathname;
+
+      // The canvas and the agent's ear are both reachable from any page the
+      // human happens to have open. Vet every request before a handler runs.
+      const denied = guard(req, { bindHost: host, env: process.env.LUMEN_ALLOWED_HOSTS });
+      if (denied) return denied;
 
       // --- WebSocket upgrade -------------------------------------------------
       if (path === "/ws") {
