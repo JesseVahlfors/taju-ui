@@ -265,6 +265,14 @@ Writes are debounced and atomic. Set `LUMEN_STATE=0` to run purely in memory.
 
 Built on the MIT-licensed [OpenUI](https://github.com/thesysdev/openui) by thesys.
 
+## Contributing
+
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for
+how to get set up, what CI checks, and how to add a component. By participating
+you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Security reports go
+through [SECURITY.md](SECURITY.md), not the public issue tracker.
+
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE). Built on the MIT-licensed
+[OpenUI](https://github.com/thesysdev/openui) by thesys.
