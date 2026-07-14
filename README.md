@@ -130,10 +130,13 @@ Comments live in the browser (localStorage) — they survive a reload, persist
 across re-renders Notion-style, and never touch the server. Delete one from its
 popover, or 🗑 discards the batch.
 
-When the agent renders again, **changes quote their diff**: every `render_ui` is
-diffed against the previous render per part. Changed parts get an **✨ updated**
-marker on the canvas, and their popover shows the exact **before → after**
-source — so you see precisely what your comment changed, no manual diffing.
+When the agent renders again, **changes quote their diff**. The canvas itself
+stays clean — reading a view and reviewing what changed are different jobs — so
+the diff has its own UI: the **± Diff** toggle in the header swaps the canvas
+for a GitHub-style unified diff of the render against its predecessor (line
+numbers, +/− rows). A part's comment popover also shows its exact
+**before → after** source — so you see precisely what your comment changed, no
+manual diffing.
 
 ### Asking with UI, not prose — inputs that come back as data
 

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Renderer } from "@openuidev/react-lang";
 import { webLibrary } from "./webLibrary";
 import { AnnotateProvider, CommentPopover, type AnnotateCtx } from "./annotate";
+import { DiffView } from "./DiffView";
 import { SubmitProvider, type SubmitFn } from "@lib/inputs";
 import { AutoTextarea } from "./AutoTextarea";
 import { isComposing } from "./ime";
@@ -380,6 +381,10 @@ function App() {
   const [viewingSeq, setViewingSeq] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [mode, setMode] = useState(false);
+  // Diff mode swaps the rendered canvas for a GitHub-style source diff of the
+  // shown render vs. its predecessor. Off by default: reading a view and
+  // reviewing what changed are different jobs, so each gets its own UI.
+  const [diffView, setDiffView] = useState(false);
   const [active, setActive] = useState<{ sid: string; el: HTMLElement } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
 
@@ -636,6 +641,20 @@ function App() {
             />
             {connected ? "live" : "reconnecting"}
           </span>
+          {shown && prevDoc && (
+            <button
+              type="button"
+              onClick={() => setDiffView((v) => !v)}
+              title="Toggle diff mode — see what this render changed, GitHub-style"
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                diffView
+                  ? "bg-emerald-600 text-white"
+                  : "bg-black/5 text-slate-600 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200"
+              }`}
+            >
+              ± Diff
+            </button>
+          )}
           {shown && (
             <button
               type="button"
@@ -724,7 +743,7 @@ function App() {
 
           {/* canvas + feedback tray */}
           <div className="flex min-w-0 flex-1 flex-col">
-            {mode && shown && (
+            {mode && shown && !(diffView && prevDoc) && (
               <div className="border-b border-indigo-200/60 bg-indigo-50/70 px-6 py-1.5 text-xs text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
                 Comment mode — hover a part and click the 💬, or click the part itself.
                 Press <kbd>Esc</kbd> to close.
@@ -739,7 +758,14 @@ function App() {
             )}
             <main className="min-h-0 flex-1 overflow-y-auto">
               <div className="@container mx-auto min-h-full w-full max-w-5xl p-6 md:p-10">
-                {shown ? (
+                {shown && diffView && prevDoc ? (
+                  <DiffView
+                    beforeUi={prevDoc.ui}
+                    afterUi={shown.ui}
+                    beforeSeq={prevDoc.seq}
+                    afterSeq={shown.seq}
+                  />
+                ) : shown ? (
                   <SubmitProvider value={isLatest ? submitData : null}>
                     <Renderer
                       key={shown.seq}

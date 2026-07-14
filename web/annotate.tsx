@@ -53,10 +53,10 @@ export function Annotatable({
 }) {
   const c = useAnnotate();
   const ref = useRef<HTMLDivElement>(null);
-  const diff = statementId ? c.diffFor(statementId) : null;
-  // Wrap when commenting is on, or to flag a part the latest render changed —
-  // otherwise stay a transparent fragment so normal viewing is untouched.
-  if (!statementId || (!c.mode && !diff)) return <>{children}</>;
+  // Wrap only while commenting is on — otherwise stay a transparent fragment
+  // so normal viewing is untouched. What the latest render changed lives in
+  // diff mode and in the popover's diff card, not as decoration on the canvas.
+  if (!statementId || !c.mode) return <>{children}</>;
 
   const count = c.commentsFor(statementId).length;
   const isActive = c.active?.sid === statementId;
@@ -64,15 +64,7 @@ export function Annotatable({
     ? "ring-2 ring-indigo-400"
     : count
       ? "ring-1 ring-amber-300/70 bg-amber-50/50 dark:bg-amber-400/[0.06] dark:ring-amber-400/25"
-      : diff
-        ? "ring-1 ring-emerald-300/70 bg-emerald-50/40 dark:bg-emerald-400/[0.06] dark:ring-emerald-400/25"
-        : "hover:bg-black/[0.03] dark:hover:bg-white/[0.05]";
-
-  // A just-rendered part is wrapped to show its ✨ diff badge even outside
-  // comment mode — so a click there must still reach a form field underneath.
-  // In comment mode, commenting wins: that is what the mode is for.
-  const isInput = (e: React.MouseEvent) =>
-    !c.mode && !!(e.target as HTMLElement | null)?.closest?.("[data-lumen-input]");
+      : "hover:bg-black/[0.03] dark:hover:bg-white/[0.05]";
 
   return (
     // Clicking anywhere on a part opens its comment — a mouse convenience that
@@ -85,20 +77,11 @@ export function Annotatable({
       ref={ref}
       className={`lumen-part group/annot relative cursor-pointer rounded-lg transition-colors ${ring}`}
       onClick={(e) => {
-        if (isInput(e)) return;
         e.stopPropagation();
         if (ref.current) c.toggle(statementId, ref.current);
       }}
     >
       {children}
-      {diff && !count && (
-        <span
-          className="pointer-events-none absolute -left-2 -top-2.5 z-10 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm"
-          title={diff.before == null ? "Added in this render" : "Updated in this render"}
-        >
-          {diff.before == null ? "✨ new" : "✨ updated"}
-        </span>
-      )}
       <button
         type="button"
         title={count ? `${count} comment(s)` : "Comment"}
