@@ -14,21 +14,25 @@ export type Canvas = {
   createdAt: number;
 };
 
-/** Who is at the other end of the canvas. `lastActiveTs` is when the agent last
- *  called any tool (null if never this session). */
-export type Presence = { listening: boolean; pending: number; lastActiveTs: number | null };
-
-export type Feedback = {
+/**
+ * A locally-recorded piece of feedback, on its way to the clipboard. Comments
+ * never touch the server: the browser batches them into a prompt the human
+ * copies and pastes into their coding agent.
+ */
+export type Comment = {
   id: string;
-  author: "user" | "agent";
-  kind: "question" | "comment" | "submit";
-  text: string;
   canvasId: string;
+  /** The part it targets, or null for an overall note. */
   statementId: string | null;
+  /** A human label for that part (e.g. "kpis · Grid"). */
   label: string | null;
+  /** The render (seq) on screen when it was written. */
   seq: number | null;
-  replyTo: string | null;
-  /** For "submit": the field values the human entered, keyed by field name. */
+  /** The part's source line at comment time, quoted in the copied prompt. */
+  source: string | null;
+  /** The note itself. For a submission, a one-line summary of `data`. */
+  text: string;
+  /** For a Form/Choice submission: the exact field values. */
   data: Record<string, unknown> | null;
   ts: number;
 };

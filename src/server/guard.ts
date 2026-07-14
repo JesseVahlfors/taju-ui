@@ -7,11 +7,10 @@
  * at all, and a `text/plain` POST is a CORS "simple request" that needs no
  * preflight. Without the checks here, a page on evil.example could
  *
- *   - open `ws://localhost:4123/ws` and read every canvas and the whole
- *     human⇄agent thread (the socket sends both on connect), and
- *   - POST `/api/feedback`, which — with the channel on, the default for a
- *     localhost bind — pushes attacker-controlled text straight into the
- *     agent's session.
+ *   - open `ws://localhost:4123/ws` and read every canvas (the socket sends
+ *     them all on connect), and
+ *   - POST `/api/render` to put attacker-controlled views in front of the
+ *     human.
  *
  * So the trust boundary is the origin, not the interface.
  */

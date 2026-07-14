@@ -102,7 +102,7 @@ describe("readJson", () => {
 describe("runSetup", () => {
   test("project scope writes .mcp.json and pre-approves the server", () => {
     const cwd = tmp();
-    const result = runSetup({ scope: "project", port: 4123, cwd });
+    runSetup({ scope: "project", port: 4123, cwd });
 
     const mcp = JSON.parse(readFileSync(join(cwd, ".mcp.json"), "utf8"));
     expect(mcp.mcpServers.lumen.command).toBe("bun");
@@ -112,10 +112,6 @@ describe("runSetup", () => {
       readFileSync(join(cwd, ".claude", "settings.local.json"), "utf8"),
     );
     expect(settings.enabledMcpjsonServers).toEqual(["lumen"]);
-
-    // The flag cannot be set from config, so setup has to tell the user.
-    expect(result.command).toContain("--dangerously-load-development-channels");
-    expect(result.command).toContain("server:lumen");
   });
 
   test("user scope writes ~/.claude.json and leaves the project alone", () => {

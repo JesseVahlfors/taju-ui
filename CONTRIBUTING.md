@@ -54,7 +54,7 @@ Where a rule is right in general but wrong on one line, suppress it there with a
 | `src/server/` | The `Bun.serve` server: static SPA, the REST API, the WebSocket broadcast, persistence, export, and the origin guard. |
 | `src/mcp/` | The MCP stdio server. Hosts the web server in-process. |
 | `src/cli/` | The `lumen` command. |
-| `web/` | The Vite + React SPA — tabs, history rail, Ask bar, comment layer. |
+| `web/` | The Vite + React SPA — tabs, history rail, comment layer, Copy-feedback tray. |
 
 ### Adding a component
 

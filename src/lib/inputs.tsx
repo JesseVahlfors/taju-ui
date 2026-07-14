@@ -11,9 +11,9 @@ import { defineComponent } from "@openuidev/react-lang";
 
 /**
  * Interactive inputs: the one path by which a human hands *structured* data
- * back to the agent. A Form collects its descendant fields' values and posts
- * them as a "submit" feedback item; a Choice posts a single value on click.
- * Everything else in lumen flows agent → browser, this flows the other way.
+ * back to the agent. A Form collects its descendant fields' values on submit; a
+ * Choice records a single value on click. The browser batches them with the
+ * human's comments into the feedback prompt they copy and paste to the agent.
  */
 
 type R = { props: any; renderNode: (v: unknown) => React.ReactNode };
@@ -79,7 +79,7 @@ const summarize = (data: Record<string, unknown>): string => {
 const Form = defineComponent({
   name: "Form",
   description:
-    "A form whose fields the human fills in and submits back to you. Wrap TextInput/Textarea/Select/Checkbox/RadioGroup/Slider fields in it; on submit their values arrive at await_feedback as structured `data` keyed by each field's `name`. Use this to ask for input instead of asking in prose.",
+    "A form whose fields the human fills in and submits back to you. Wrap TextInput/Textarea/Select/Checkbox/RadioGroup/Slider fields in it; on submit their values are recorded and reach you in the pasted feedback as structured `data` keyed by each field's `name`. Use this to ask for input instead of asking in prose.",
   props: z.object({
     children: z.array(z.any()).describe("The fields, and any explanatory components"),
     submitLabel: z.string().optional().describe('Button text, default "Submit"'),
@@ -143,11 +143,11 @@ const Form = defineComponent({
               disabled={done || busy || !submit}
               className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {done ? "✓ Sent" : busy ? "Sending…" : (props.submitLabel ?? "Submit")}
+              {done ? "✓ Recorded" : busy ? "Recording…" : (props.submitLabel ?? "Submit")}
             </button>
             {done && (
               <span className="text-sm text-emerald-600 dark:text-emerald-400">
-                Sent to the agent.
+                Recorded — copy the feedback for your agent when you're done.
               </span>
             )}
           </div>
@@ -381,7 +381,7 @@ const Slider = defineComponent({
 const Choice = defineComponent({
   name: "Choice",
   description:
-    "A row of buttons that each send their value straight back to you on click — no Form needed. Use it to ask a decision (approve/reject, pick a branch). The clicked value arrives at await_feedback as `data` under `name`.",
+    "A row of buttons that each record their value on click — no Form needed. Use it to ask a decision (approve/reject, pick a branch). The clicked value reaches you in the pasted feedback as `data` under `name`.",
   props: z.object({
     options: z
       .array(
@@ -448,7 +448,7 @@ const Choice = defineComponent({
           ))}
           {chosen && (
             <span className="text-sm text-emerald-600 dark:text-emerald-400">
-              Sent to the agent.
+              Recorded — copy the feedback for your agent when you're done.
             </span>
           )}
         </div>

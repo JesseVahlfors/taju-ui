@@ -25,10 +25,11 @@ lumen is pre-1.0. Only `main` receives security fixes; there are no backports.
 
 ## What lumen's threat model actually is
 
-lumen runs on your machine, renders what your coding agent asks it to, and
-carries what you type back to that agent. So the interesting attacks are not
-about the network — they are about **who gets to speak to your agent, and who
-gets to read what it put on screen.**
+lumen runs on your machine and renders what your coding agent asks it to; what
+you type stays in the browser until you carry it to the agent yourself on the
+clipboard. So the interesting attacks are not about the network — they are about
+**who gets to put views in front of you, and who gets to read what the agent put
+on screen.**
 
 Two properties carry most of the weight:
 
@@ -49,9 +50,9 @@ so a `javascript:` URL can't run in lumen's origin (`src/lib/href.ts`).
 
 Things that are **in scope**:
 
-- Any page on the internet reading your canvases or the human⇄agent thread.
-- Any page on the internet putting words into your agent's session (the channel
-  is a prompt-injection surface by construction).
+- Any page on the internet reading your canvases.
+- Any page on the internet rendering views onto your canvas (a lie shown to you
+  is a prompt-injection surface once you copy feedback about it to your agent).
 - Script execution in lumen's origin from agent-authored content.
 - An exported HTML file that turns out not to be inert.
 - Path traversal out of `dist/` when serving static assets.
@@ -60,7 +61,7 @@ Things that are **out of scope**:
 
 - Anything reachable only because you ran `lumen serve --host 0.0.0.0` and put it
   on a hostile network. That flag is an explicit opt-out of the localhost
-  default; the channel push turns itself off for exactly this reason.
+  default.
 - An agent rendering content you told it to render. lumen faithfully displays
   what the agent describes; it is not a content filter.
 - Anything requiring an attacker who already runs code as your user — at that

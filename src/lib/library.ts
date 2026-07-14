@@ -59,8 +59,9 @@ export function guide(): string {
       "To ASK the human something, render input components instead of writing a question in prose: " +
         "`Choice` for a decision (approve/reject, pick one) and `Form` wrapping " +
         "TextInput/Textarea/Select/Checkbox/RadioGroup/Slider fields for several answers at once. " +
-        "When the human submits, their answers reach you through `await_feedback` as structured " +
-        "`data`, keyed by each field's `name`. Fields only submit if they are inside a `Form`.",
+        "When the human submits, their answers are recorded in the browser and reach you in " +
+        "the feedback they paste, as structured `data` keyed by each field's `name`. " +
+        "Fields only submit if they are inside a `Form`.",
     ],
     examples: EXAMPLES,
   });

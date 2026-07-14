@@ -1,13 +1,12 @@
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import type { Canvas, FeedbackItem } from "./app";
+import type { Canvas } from "./app";
 
 /**
  * lumen's state lives in memory, which meant a restart — of the editor, the
- * MCP client, the machine — silently threw away every canvas, its history and
- * the whole human⇄agent thread. This snapshots that state to a JSON file and
- * restores it on startup.
+ * MCP client, the machine — silently threw away every canvas and its history.
+ * This snapshots that state to a JSON file and restores it on startup.
  *
  * Writes are debounced and atomic (tmp + rename), so a crash mid-write leaves
  * the previous snapshot intact rather than a truncated one.
@@ -16,11 +15,7 @@ import type { Canvas, FeedbackItem } from "./app";
 export type Snapshot = {
   version: 1;
   seq: number;
-  /** How far the agent has read into `feedback`. */
-  consumed: number;
-  fbCounter: number;
   canvases: Canvas[];
-  feedback: FeedbackItem[];
 };
 
 const VERSION = 1;
@@ -48,16 +43,14 @@ export function load(path: string | null): Snapshot | null {
   }
   try {
     const snap = JSON.parse(raw) as Snapshot;
-    // A snapshot from a future/older shape is not worth guessing at; starting
-    // clean loses a canvas, while mis-restoring one corrupts the agent's cursor.
+    // A snapshot from a future/older shape is not worth guessing at — starting
+    // clean beats mis-restoring a canvas. (Pre-clipboard snapshots carry extra
+    // feedback fields; they restore fine and the extras are simply ignored.)
     if (snap?.version !== VERSION || !Array.isArray(snap.canvases)) return null;
     return {
       version: VERSION,
       seq: Number(snap.seq) || 0,
-      consumed: Number(snap.consumed) || 0,
-      fbCounter: Number(snap.fbCounter) || 0,
       canvases: snap.canvases,
-      feedback: Array.isArray(snap.feedback) ? snap.feedback : [],
     };
   } catch {
     return null;

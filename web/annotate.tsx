@@ -1,8 +1,7 @@
 import type React from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Feedback } from "./types";
-import { receiptOf, Receipt } from "./receipts";
+import type { Comment } from "./types";
 import { AutoTextarea } from "./AutoTextarea";
 import { isComposing } from "./ime";
 
@@ -17,14 +16,12 @@ export type AnnotateCtx = {
   /** Open the popover for a part (toggles closed if it is already open). */
   toggle: (sid: string, el: HTMLElement) => void;
   close: () => void;
-  commentsFor: (sid: string) => Feedback[];
+  commentsFor: (sid: string) => Comment[];
   /** How this part changed in the current render, or null if unchanged. */
   diffFor: (sid: string) => PartDiff | null;
   add: (sid: string, text: string) => void;
+  remove: (id: string) => void;
   labelFor: (sid: string) => string;
-  /** Ids of the human's messages the agent has read / answered, for receipts. */
-  readIds: Set<string>;
-  answeredIds: Set<string>;
 };
 
 const Ctx = createContext<AnnotateCtx>({
@@ -35,9 +32,8 @@ const Ctx = createContext<AnnotateCtx>({
   commentsFor: () => [],
   diffFor: () => null,
   add: () => {},
+  remove: () => {},
   labelFor: (s) => s,
-  readIds: new Set(),
-  answeredIds: new Set(),
 });
 
 export const AnnotateProvider = Ctx.Provider;
@@ -62,7 +58,7 @@ export function Annotatable({
   // otherwise stay a transparent fragment so normal viewing is untouched.
   if (!statementId || (!c.mode && !diff)) return <>{children}</>;
 
-  const count = c.commentsFor(statementId).filter((f) => f.author === "user").length;
+  const count = c.commentsFor(statementId).length;
   const isActive = c.active?.sid === statementId;
   const ring = isActive
     ? "ring-2 ring-indigo-400"
@@ -250,45 +246,34 @@ export function CommentPopover() {
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {diff && <DiffCard diff={diff} />}
         {comments.length ? (
-          comments.map((cm) => {
-            const agent = cm.author === "agent";
-            return (
-              <div key={cm.id} className={`flex gap-2 ${agent ? "flex-row-reverse" : ""}`}>
-                <span
-                  className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${
-                    agent
-                      ? "bg-indigo-600 text-white"
-                      : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-200"
-                  }`}
+          comments.map((cm) => (
+            <div
+              key={cm.id}
+              className="group/cmt rounded-lg bg-slate-100 px-3 py-1.5 dark:bg-slate-800"
+            >
+              <p className="whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-200">
+                {cm.text}
+              </p>
+              <p className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
+                <span>{fmtTime(cm.ts)}</span>
+                <button
+                  type="button"
+                  onClick={() => c.remove(cm.id)}
+                  title="Delete this comment"
+                  className="font-medium text-rose-400 opacity-0 transition-opacity hover:underline group-hover/cmt:opacity-100"
                 >
-                  {agent ? "🤖" : "🧑"}
-                </span>
-                <div className={agent ? "text-right" : ""}>
-                  <p
-                    className={`whitespace-pre-wrap rounded-2xl px-3 py-1.5 text-sm ${
-                      agent
-                        ? "bg-indigo-50 text-slate-800 dark:bg-indigo-500/15 dark:text-slate-100"
-                        : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                    }`}
-                  >
-                    {cm.text}
-                  </p>
-                  <p className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
-                    <span>
-                      {agent ? "agent · " : ""}
-                      {fmtTime(cm.ts)}
-                    </span>
-                    {!agent && <Receipt state={receiptOf(cm, c.readIds, c.answeredIds)} />}
-                  </p>
-                </div>
-              </div>
-            );
-          })
+                  Delete
+                </button>
+              </p>
+            </div>
+          ))
         ) : diff ? null : (
-          <p className="text-sm text-slate-400">No comments yet. Start the thread below.</p>
+          <p className="text-sm text-slate-400">
+            No comments yet. They stay here until you copy them for your agent.
+          </p>
         )}
       </div>
 
@@ -309,7 +294,7 @@ export function CommentPopover() {
           }}
           minRows={2}
           maxRows={8}
-          placeholder="Add a comment…  (Enter to send)"
+          placeholder="Add a comment…  (Enter to add)"
           className="w-full resize-none rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
         />
         {/* oxlint-enable jsx-a11y/no-autofocus */}

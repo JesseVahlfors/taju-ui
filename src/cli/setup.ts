@@ -12,12 +12,6 @@ import { skillDoc } from "../lib/skill";
  * agent *when* to render; they have to stay short because they sit in the system
  * prompt every turn. The skill holds the OpenUI Lang guide and the worked
  * recipes, and is read only when the agent is about to render.
- *
- * It cannot do the last step. Channels are opt-in per session and there is no
- * settings key for it: "Being in `.mcp.json` isn't enough to push messages: a
- * server also has to be named in `--channels`." Custom channels are not on the
- * research-preview allowlist either, so the flag is the development one. All
- * setup can do is register the server and print the exact command.
  */
 
 export type Scope = "project" | "user";
@@ -98,7 +92,7 @@ export function skillPath(scope: Scope, cwd: string, home: string): string {
   return join(base, ".claude", "skills", SERVER_NAME, "SKILL.md");
 }
 
-export type SetupResult = { written: string[]; command: string };
+export type SetupResult = { written: string[] };
 
 export function runSetup(opts: {
   scope: Scope;
@@ -135,10 +129,7 @@ export function runSetup(opts: {
   writeText(skill, skillDoc(), !!opts.dryRun);
   written.push(skill);
 
-  return {
-    written,
-    command: `claude --dangerously-load-development-channels server:${SERVER_NAME}`,
-  };
+  return { written };
 }
 
 export function setupReport(result: SetupResult, dryRun: boolean): string {
@@ -150,13 +141,7 @@ export function setupReport(result: SetupResult, dryRun: boolean): string {
     "Claude Code now spawns lumen for you — no `lumen serve` needed. The skill",
     "teaches it OpenUI Lang and when a diff, a plan or a chart beats prose.",
     "",
-    "To let lumen push the human's messages into your session (channels), start",
-    "Claude Code with:",
-    "",
-    `  ${result.command}`,
-    "",
-    "The flag is required: channels are opt-in per session and cannot be enabled",
-    "from settings.json, and custom channels are not yet on the allowlist.",
-    "Without it lumen still works — the agent just has to poll await_feedback.",
+    "Comment on any part of a rendered view in the browser, then hit “Copy",
+    "feedback” and paste it into your agent's chat.",
   ].join("\n");
 }

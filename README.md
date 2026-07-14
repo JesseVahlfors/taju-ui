@@ -16,6 +16,7 @@ markdown, callouts, and more.
 - **Two ways in** — an **MCP server** (for Claude Code & other agents) and a **CLI**.
 - **Rich components** — ~29 Tailwind components (layout, data, charts, feedback, interactive).
 - **Live** — every render hot-swaps the browser view over a WebSocket; a history rail keeps past renders.
+- **Feedback by clipboard, [difit](https://github.com/yoshiko-pg/difit)-style** — comment on any part of the view, then **Copy feedback** turns the batch into one prompt you paste into your agent. Works with any agent; no extra tools, flags, or push channel.
 - **Self-correcting** — `render_ui` validates the program server-side and reports unknown components / missing props back to the agent.
 - **No API keys, offline** — the agent *is* the model, so lumen just parses and renders. Nothing leaves your machine.
 
@@ -61,21 +62,6 @@ deliberate: the instructions are short because they sit in the system prompt
 every turn; the skill is long because it is read only when the agent is about to
 render.
 
-It then prints the one thing it cannot do for you:
-
-```bash
-claude --dangerously-load-development-channels server:lumen
-```
-
-That flag turns on the [channel](#who-is-listening--and-pushing-to-the-agent), which
-is what lets lumen push your messages into the session. It is required every
-session: channels cannot be enabled from `settings.json` (its `channelsEnabled`
-key is a managed-settings org gate, not an opt-in), Claude Code has no way to set
-default CLI flags, and custom channels aren't on the research-preview allowlist —
-*“Being in `.mcp.json` isn't enough to push messages: a server also has to be
-named in `--channels`.”* Without the flag lumen still works; the agent just polls
-`await_feedback` instead of being told.
-
 To register it by hand instead, add to `~/.claude.json` (or a project
 `.mcp.json`):
 
@@ -101,68 +87,53 @@ Either way the agent will:
 2. call **`render_ui`** with an OpenUI Lang program,
 3. — and the UI appears at `http://localhost:4123` (opened automatically on the first render).
 
-Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`, `await_feedback`,
-`reply_feedback`, `fork_canvas`, `list_canvases`, `close_canvas`, `export_canvas`.
+Tools exposed: `render_ui`, `get_ui_guide`, `clear_ui`, `fork_canvas`,
+`list_canvases`, `close_canvas`, `export_canvas`.
 
 ### Multiple canvases (tabs) — branch a conversation
 
 Renders live on named **canvases**, shown as tabs in the browser. `render_ui`
 targets the `"main"` canvas unless you pass a `canvas` name (an unknown name
-creates a new tab). Each canvas keeps its own current view, history, comment
-threads and Ask log — independent from the others.
+creates a new tab). Each canvas keeps its own current view, history and comment
+batch — independent from the others.
 
 To explore an alternative without losing the original, **`fork_canvas`** branches
 a canvas into a new one seeded with its current view; render to the new canvas to
 change it. The human can do the same from the browser with the **⑂ Branch** button.
 `list_canvases` shows what's open; `close_canvas` (or the tab's ✕) removes one.
-`await_feedback` reports which canvas each message came from, so the agent acts on
-the right tab.
 
-### Talking back to the agent — both ways
+### Talking back to the agent — comments you carry over on the clipboard
 
-The rendered view has two inputs so the human can reply:
+lumen never speaks into your agent's session. Instead, like
+[difit](https://github.com/yoshiko-pg/difit), it records your review and hands it
+back **through you**:
 
-1. **Ask** — a simple bar at the bottom for an **overall question** about the view.
-2. **Comment** — toggle **Comment** mode, then click any part of the view to open an **inline comment popover anchored to that block**, Notion-style: leave a comment, read the thread, and the part stays highlighted with a 💬 count. Each comment carries the part's statement id back to the agent.
-
-And the conversation goes **back** to the human, not just a re-render:
-
-- **The agent replies in words** — after `await_feedback` returns a message (with its `message_id`), the agent calls **`reply_feedback`** to answer. Comment replies appear as an agent turn (🤖) in that part's popover thread; answers to an overall question appear in the **Ask conversation log** above the bar. A part's thread persists across re-renders, so a comment and its reply stay together.
-- **Changes quote their diff** — every `render_ui` is diffed against the previous render per part. Changed parts get an **✨ updated** marker on the canvas, and their popover shows the exact **before → after** source — so the human sees precisely what their comment changed, no manual diffing.
-
-### Who is listening — and pushing to the agent
-
-lumen delivers the human's messages to the agent two ways.
-
-**Channels (push).** lumen declares the [`claude/channel`](https://code.claude.com/docs/en/channels-reference)
-capability, so when you type in the browser the message is pushed straight into
-your Claude Code session as a `<channel source="lumen">` event — the agent hears
-it without polling, even between turns. Channels are a research preview: you need
-Claude Code ≥ 2.1.80 and, since custom channels aren't allowlisted yet, must start
-it with `--dangerously-load-development-channels server:lumen`.
-
-The push is **on for a localhost bind and off otherwise**. A channel puts text in
-front of the agent that it never asked for, so exposing the Ask bar to a network
-with `--host 0.0.0.0` would hand anyone who can reach it a prompt-injection
-channel. `LUMEN_CHANNEL=1` forces it on, `0` off. See [Security](#security) for
-why the localhost bind alone is not what makes this safe.
-
-**Polling (fallback).** Without channels, the agent only receives messages while
-blocked in `await_feedback`. The Ask bar says which it is — *“Agent is listening”*
-or *“N queued — the agent will see them when it next checks”* — rather than
-looking like a chat and answering like a void. If a message is still unread,
-**every other tool result carries the unread count**, so whatever the agent does
-next it finds out someone is waiting. Rendering a `Form` or a `Choice` also tells
-the agent to go wait on `await_feedback`.
-
-Either way `await_feedback` stays the read path: a channel event is the doorbell,
-not the delivery, so the message keeps its `message_id` and part id.
-
-The agent receives feedback via **`await_feedback`** (long-polls until the user replies); each message includes a `message_id` and, for comments, the exact part id it targets. A typical loop:
+1. **Comment on a part** — toggle **Comment** mode, then click any part of the view to open an **inline comment popover anchored to that block**, Notion-style. The part stays highlighted with a 💬 count, and the comment records the part's statement id and source line.
+2. **Leave an overall note** — the bar at the bottom collects remarks about the whole view.
+3. **Answer a `Form` or `Choice`** — submitted values are recorded into the same batch, as exact structured data.
+4. **📋 Copy feedback** — one button turns the whole batch into a prompt and puts it on the clipboard. Paste it into your agent — any agent — and it knows exactly which statement every remark targets:
 
 ```
-render_ui  →  (user asks / comments)  →  await_feedback  →  reply_feedback and/or render_ui  →  …
+Feedback on your lumen view (canvas "main"). Parts are named by their statement
+id in the OpenUI Lang program you rendered; `data:` lines are Form/Choice
+answers. Address each point, then update the view with render_ui.
+
+Part `kpis` (render #12):
+  kpis = Grid([r, u, c], 3)
+  > make this blue
+
+Overall (render #12):
+  > add a legend
 ```
+
+Comments live in the browser (localStorage) — they survive a reload, persist
+across re-renders Notion-style, and never touch the server. Delete one from its
+popover, or 🗑 discards the batch.
+
+When the agent renders again, **changes quote their diff**: every `render_ui` is
+diffed against the previous render per part. Changed parts get an **✨ updated**
+marker on the canvas, and their popover shows the exact **before → after**
+source — so you see precisely what your comment changed, no manual diffing.
 
 ### Asking with UI, not prose — inputs that come back as data
 
@@ -181,8 +152,8 @@ region = Select("region", ["us-east-1", "eu-west-1"], "Region")
 replicas = Slider("replicas", "Replicas", 1, 9, 1, 3)
 ```
 
-The human's answers arrive at `await_feedback` as structured `data`, keyed by each
-field's `name` — no parsing of prose:
+The human's answers land in the copied feedback as structured `data`, keyed by
+each field's `name` — no parsing of prose:
 
 ```json
 { "approved": "true" }
@@ -239,7 +210,6 @@ lumen serve [--port <n>] [--no-open]   Start the web UI server
 lumen mcp   [--port <n>]               Run as an MCP server over stdio
 lumen render <file|-> [--title <t>]    Send an OpenUI Lang doc to a running server
 lumen clear                            Clear the current view
-lumen feedback [--wait <secs>]         Drain pending user questions/comments ('--wait' long-polls)
 lumen export [canvas] [--format html|oui] [--out <file>]   Save a canvas to a file
 lumen prompt                           Print the OpenUI Lang guide + catalog
 ```
@@ -264,11 +234,10 @@ lumen export main --format oui          # the program that produced it
 
 ### Persistence
 
-Canvases, their history, and the whole human⇄agent thread are snapshotted to
-`~/.lumen/state.json` and restored on startup — restarting your editor or MCP
-client no longer throws the session away. The agent's read cursor is saved too,
-so it isn't handed every past message again on the next `await_feedback`.
-Writes are debounced and atomic. Set `LUMEN_STATE=0` to run purely in memory.
+Canvases and their history are snapshotted to `~/.lumen/state.json` and restored
+on startup — restarting your editor or MCP client no longer throws the session
+away. Writes are debounced and atomic. Set `LUMEN_STATE=0` to run purely in
+memory. (Your comments persist separately, in the browser's localStorage.)
 
 ---
 
@@ -279,8 +248,9 @@ it keeps lumen off the network, not away from your browser. Any page you happen
 to have open can send requests to `http://localhost:4123`; WebSockets aren't
 covered by the same-origin policy at all, and a `text/plain` POST is a CORS
 *simple request* that needs no preflight. Left open, a page on `evil.example`
-could read every canvas and the entire human⇄agent thread over `/ws`, and POST
-`/api/feedback` to speak into your agent's session.
+could read every canvas over `/ws`, and POST `/api/render` to put views of its
+choosing in front of you. (Your comments never reach the server at all — they
+leave the browser only via your clipboard.)
 
 So lumen treats the **origin** as the boundary (`src/server/guard.ts`):
 

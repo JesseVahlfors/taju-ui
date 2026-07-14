@@ -41,7 +41,7 @@ c2 = { label: "Staging smoke test", checked: false, note: "needs a deploy" }`,
   },
   {
     title: "Asking the human to decide",
-    when: "Never ask a decision in prose — render it and wait on await_feedback.",
+    when: "A decision with trade-offs deserves a view: render the comparison and a Choice, then end your turn — the answer comes back pasted from the browser, or typed in the chat.",
     ui: `root = Page("Two ways to fix the leak", [compare, pick])
 compare = Table(["", "Pool the client", "Close per request"], [r1, r2])
 r1 = ["Latency", "~4ms", "~38ms"]
@@ -88,16 +88,17 @@ human must switch windows to read costs more than the sentence it saves.
 
 1. \`render_ui\` with an OpenUI Lang program (the \`ui\` argument). Each call
    replaces the current view of its canvas.
-2. The human reads it, and can ask about the whole view or comment on one part.
-3. \`await_feedback\` returns their messages, each with a \`message_id\` — and, for
-   a \`Form\` or \`Choice\` they submitted, a \`data\` object of the exact values.
-4. \`reply_feedback\` answers in words, threaded under that \`message_id\`. Render
-   again to change the view; the browser shows the before→after diff of each
-   changed part, so reply with the reasoning, not the raw diff.
+2. The human reviews it in the browser: they comment on parts, leave overall
+   notes, and answer any \`Form\`/\`Choice\` you rendered.
+3. lumen batches all of that into one feedback prompt the human copies and
+   pastes back to you. It names each part by its statement id and quotes the
+   part's source, and a submitted \`Form\`/\`Choice\` arrives as a \`data\` object
+   of the exact field values.
+4. Address the comments and render again; the browser shows the before→after
+   diff of each changed part, so reply with the reasoning, not the raw diff.
 
-Render a \`Choice\` or a \`Form\` and you have asked a question: call
-\`await_feedback\` before ending your turn, or the human clicks a button nobody is
-listening for.
+Render a \`Choice\` or a \`Form\` and you have asked a question: end your turn and
+say the answer can be pasted from the browser (or typed straight into the chat).
 
 Use \`fork_canvas\` to explore an alternative without losing the original — both
 live as tabs. \`export_canvas\` writes a self-contained HTML file the human keeps.

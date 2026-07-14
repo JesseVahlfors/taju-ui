@@ -65,14 +65,13 @@ describe("load", () => {
 });
 
 describe("persistence across restarts", () => {
-  test("canvases, history and the feedback thread survive a restart", async () => {
+  test("canvases and their history survive a restart", async () => {
     const path = statePath();
 
     const first = createServer({ port: 0, statePath: path });
     first.render("root = Page()", "one", null);
     first.render("root = Card()", "two", null);
     first.render("root = Stat()", null, "scratch");
-    first.addFeedback({ kind: "comment", text: "too wide", statementId: "kpis" });
     first.stop();
 
     const second = createServer({ port: 0, statePath: path });
@@ -84,24 +83,6 @@ describe("persistence across restarts", () => {
       expect(second.listCanvases()[0]!.history.map((d) => d.title)).toEqual(["two", "one"]);
       // seq keeps climbing, so a restored render is never confused with a new one.
       expect(second.render("root = Page()", null, null).doc.seq).toBe(4);
-    } finally {
-      second.stop();
-    }
-  });
-
-  test("the agent's read cursor survives, so old messages are not redelivered", async () => {
-    const path = statePath();
-
-    const first = createServer({ port: 0, statePath: path });
-    first.addFeedback({ kind: "question", text: "already read" });
-    expect(await first.waitForFeedback(10)).toHaveLength(1);
-    first.addFeedback({ kind: "question", text: "still pending" });
-    first.stop();
-
-    const second = createServer({ port: 0, statePath: path });
-    try {
-      const items = await second.waitForFeedback(10);
-      expect(items.map((f) => f.text)).toEqual(["still pending"]);
     } finally {
       second.stop();
     }

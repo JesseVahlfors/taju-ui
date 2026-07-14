@@ -13,14 +13,14 @@
 const WHEN_TO_RENDER = [
   "explaining a code change — render the real patch as a `Diff`, and a `FileTree` of what you touched",
   "walking through a plan or a process — `Steps`, plus a `Checklist` of what is left",
-  "asking the human to choose — render a `Choice`, never a question in prose",
+  "asking the human to choose — render a `Choice` alongside your question",
   "asking for more than one answer — a `Form` of fields; the values come back to you as data",
   "reporting numbers: benchmarks, timings, coverage, counts — `Table`, `Stat`, or a chart",
   "showing output the human should actually read — `Terminal`",
   "any long explanation with headings, lists and code — `Page` of `Markdown` and `Code`",
 ];
 
-export function serverInstructions(opts: { url: string; channel: boolean }): string {
+export function serverInstructions(opts: { url: string }): string {
   const parts = [
     `lumen gives you a live view in the human's browser at ${opts.url}. Prefer showing ` +
       "over telling: when an answer has structure, render it with render_ui instead of " +
@@ -35,20 +35,11 @@ export function serverInstructions(opts: { url: string; channel: boolean }): str
     "Do not render for a short factual answer, a yes/no, or a single command — a view " +
       "the human must switch windows to read costs them more than the sentence saved.",
     "Call get_ui_guide before your first render_ui: it has the OpenUI Lang syntax and " +
-      "the full component list. After a render, the human can ask about the view or " +
-      "comment on any part of it; await_feedback returns those messages and " +
-      "reply_feedback answers them in the same thread.",
+      "the full component list. After a render, the human can comment on parts of the " +
+      "view and answer any Form/Choice in the browser; lumen batches it all into one " +
+      "feedback message they paste back to you. It identifies each part by its " +
+      "statement id — address the comments and update the view with render_ui.",
   ];
-
-  if (opts.channel) {
-    parts.push(
-      'Messages the human types in the browser arrive as <channel source="lumen" ...> ' +
-        "events, carrying the canvas and, for a comment, the part id they target. " +
-        "Answer with reply_feedback, passing the message_id from the tag as reply_to, " +
-        "and/or update the view with render_ui. Call await_feedback if you want to block " +
-        "and wait for the next message rather than acting on this one.",
-    );
-  }
 
   return parts.join("\n\n");
 }

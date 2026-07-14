@@ -4,7 +4,7 @@ import { RECIPES, skillDoc } from "../src/lib/skill";
 import { COMPONENTS } from "../src/lib/components";
 import { validate } from "../src/lib/validate";
 
-const base = { url: "http://localhost:4123", channel: false };
+const base = { url: "http://localhost:4123" };
 
 describe("serverInstructions", () => {
   // The whole point of the instructions: bias the agent toward the canvas
@@ -28,25 +28,18 @@ describe("serverInstructions", () => {
     );
   });
 
-  // Previously the render policy shipped only when channels were on, so a
-  // default session got no instructions at all.
-  test("the render policy ships whether or not channels are on", () => {
-    for (const channel of [true, false]) {
-      expect(serverInstructions({ ...base, channel })).toContain("Prefer showing");
-    }
-  });
-
-  test("channel handling is explained only when channels are on", () => {
-    expect(serverInstructions({ ...base, channel: true })).toContain("reply_to");
-    expect(serverInstructions({ ...base, channel: false })).not.toContain(
-      "<channel source",
-    );
+  // Feedback flows through the human's clipboard, not a tool — the agent has to
+  // be told, or it invents a feedback tool to wait on.
+  test("explains that feedback arrives pasted by the human", () => {
+    const text = serverInstructions(base);
+    expect(text).toContain("paste");
+    expect(text).toContain("statement id");
   });
 
   // It costs tokens on every turn of every session; the manual belongs in the
   // skill, which is read on demand.
   test("stays far smaller than the guide it replaces", () => {
-    expect(serverInstructions({ ...base, channel: true }).length).toBeLessThan(2000);
+    expect(serverInstructions(base).length).toBeLessThan(2000);
   });
 });
 
@@ -62,8 +55,10 @@ describe("skillDoc", () => {
     for (const c of COMPONENTS) expect(doc).toContain(c.name);
   });
 
-  test("explains that a Form or Choice must be followed by await_feedback", () => {
-    expect(skillDoc()).toContain("await_feedback");
+  test("explains the clipboard loop: the human copies feedback and pastes it", () => {
+    const doc = skillDoc();
+    expect(doc).toContain("paste");
+    expect(doc).not.toContain("await_feedback");
   });
 
   // The agent copies these verbatim. One that does not parse teaches it to

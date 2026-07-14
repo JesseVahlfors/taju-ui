@@ -97,7 +97,7 @@ describe("guard", () => {
   // Bun's `new Request` does not synthesize a Host header the way the server
   // does, so these set it explicitly.
   const req = (method: string, headers: Record<string, string> = {}) =>
-    new Request("http://localhost:4123/api/feedback", {
+    new Request("http://localhost:4123/api/render", {
       method,
       headers: { host: "localhost:4123", ...headers },
       ...(method === "POST" ? { body: "{}" } : {}),
@@ -129,7 +129,7 @@ describe("guard", () => {
 });
 
 // The end-to-end shape of the bug: a page you merely *visited* must not be able
-// to read the canvas or speak into the agent's session.
+// to read the canvas or put views in front of the human.
 describe("a hostile page cannot reach a running lumen", () => {
   let app: LumenServer;
   beforeEach(() => {
@@ -137,38 +137,31 @@ describe("a hostile page cannot reach a running lumen", () => {
   });
   afterEach(() => app.stop());
 
-  const post = (path: string, headers: Record<string, string>, body = '{"text":"pwn"}') =>
-    fetch(`${app.url}${path}`, { method: "POST", headers, body });
+  const post = (
+    path: string,
+    headers: Record<string, string>,
+    body = '{"ui":"root = Text(\\"pwned\\")"}',
+  ) => fetch(`${app.url}${path}`, { method: "POST", headers, body });
 
-  test("cannot push feedback into the agent's session", async () => {
-    const res = await post("/api/feedback", {
+  test("cannot render onto the human's canvas", async () => {
+    const res = await post("/api/render", {
       origin: EVIL,
       "content-type": "application/json",
     });
     expect(res.status).toBe(403);
-    expect(app.pendingFeedback()).toBe(0);
+    expect(app.current()).toBeNull();
   });
 
   test("cannot slip past the content-type check as a CORS simple request", async () => {
-    const res = await post("/api/feedback", {
+    const res = await post("/api/render", {
       origin: EVIL,
       "content-type": "text/plain;charset=UTF-8",
     });
     expect(res.status).toBe(403);
-    expect(app.pendingFeedback()).toBe(0);
-  });
-
-  test("cannot render onto the human's canvas", async () => {
-    const res = await post(
-      "/api/render",
-      { origin: EVIL, "content-type": "application/json" },
-      '{"ui":"root = Text(\\"pwned\\")"}',
-    );
-    expect(res.status).toBe(403);
     expect(app.current()).toBeNull();
   });
 
-  test("cannot read the canvas and thread over the WebSocket", async () => {
+  test("cannot read the canvases over the WebSocket", async () => {
     const res = await fetch(`${app.url}/ws`, {
       headers: {
         origin: EVIL,
@@ -205,14 +198,13 @@ describe("lumen's own clients still work", () => {
     expect(app.current()?.ui).toBe('root = Text("hi")');
   });
 
-  test("the browser SPA posts feedback same-origin", async () => {
-    const res = await fetch(`${app.url}/api/feedback`, {
+  test("the browser SPA posts its API calls same-origin", async () => {
+    const res = await fetch(`${app.url}/api/clear`, {
       method: "POST",
       headers: { origin: app.url, "content-type": "application/json" },
-      body: '{"text":"a real question"}',
+      body: "{}",
     });
     expect(res.status).toBe(200);
-    expect(app.pendingFeedback()).toBe(1);
   });
 
   test("the browser opens the WebSocket same-origin", async () => {

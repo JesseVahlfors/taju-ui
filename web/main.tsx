@@ -6,8 +6,8 @@ import { AnnotateProvider, CommentPopover, type AnnotateCtx } from "./annotate";
 import { SubmitProvider, type SubmitFn } from "@lib/inputs";
 import { AutoTextarea } from "./AutoTextarea";
 import { isComposing } from "./ime";
-import { receiptOf, Receipt } from "./receipts";
-import type { Canvas, Feedback, Presence, RenderDoc } from "./types";
+import { buildPrompt } from "./prompt";
+import type { Canvas, Comment, RenderDoc } from "./types";
 import "./styles.css";
 
 /** A shared empty array: `?? []` would mint a new identity every render and
@@ -33,17 +33,7 @@ function useTheme(): [string, () => void] {
 
 function useLumenSocket() {
   const [canvases, setCanvases] = useState<Canvas[]>([]);
-  const [feedback, setFeedback] = useState<Feedback[]>([]);
   const [connected, setConnected] = useState(false);
-  // Whether an agent is blocked in await_feedback, how many of the human's
-  // messages it has not read yet, and when it last did anything.
-  const [presence, setPresence] = useState<Presence>({
-    listening: false,
-    pending: 0,
-    lastActiveTs: null,
-  });
-  // Ids of the human's messages the agent has already read.
-  const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -71,31 +61,10 @@ function useLumenSocket() {
         const msg = JSON.parse(ev.data);
         if (msg.type === "init") {
           setCanvases(msg.canvases ?? []);
-          setFeedback(msg.feedback ?? []);
-          setReadIds(new Set<string>(msg.readIds ?? []));
-          setPresence({
-            listening: !!msg.listening,
-            pending: msg.pending ?? 0,
-            lastActiveTs: msg.lastActiveTs ?? null,
-          });
-        } else if (msg.type === "presence") {
-          setPresence({
-            listening: !!msg.listening,
-            pending: msg.pending ?? 0,
-            lastActiveTs: msg.lastActiveTs ?? null,
-          });
-        } else if (msg.type === "read") {
-          setReadIds((prev) => {
-            const next = new Set(prev);
-            for (const id of msg.ids ?? []) next.add(id);
-            return next;
-          });
         } else if (msg.type === "canvas") {
           upsert(msg.canvas);
         } else if (msg.type === "canvas-closed") {
           setCanvases((cs) => cs.filter((c) => c.id !== msg.id));
-        } else if (msg.type === "feedback") {
-          setFeedback((f) => (f.some((x) => x.id === msg.item.id) ? f : [...f, msg.item]));
         }
       };
     };
@@ -108,22 +77,50 @@ function useLumenSocket() {
     };
   }, []);
 
-  return { canvases, feedback, connected, presence, readIds };
+  return { canvases, connected };
 }
 
-/** A clock that ticks every `ms`, so time-relative UI (the presence chip's
- *  "working → idle" fade) re-evaluates without waiting for a server event. */
-function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
+/* ------------------------------------------------------- local comments */
+
+const COMMENTS_KEY = "lumen-comments";
+
+function loadComments(): Comment[] {
+  try {
+    const raw = localStorage.getItem(COMMENTS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Comments never touch the server. They live in the browser, survive a reload
+ * via localStorage, and leave through one door: the Copy-feedback button, which
+ * turns the batch into a prompt the human pastes into their coding agent.
+ */
+function useComments() {
+  const [comments, setComments] = useState<Comment[]>(loadComments);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
-}
+    try {
+      localStorage.setItem(COMMENTS_KEY, JSON.stringify(comments));
+    } catch {
+      /* a full or blocked storage only costs reload persistence */
+    }
+  }, [comments]);
 
-/** How long after its last tool call the agent still counts as "working". */
-const ACTIVE_WINDOW_MS = 45_000;
+  const record = useCallback((c: Omit<Comment, "id" | "ts">) => {
+    const id = `c${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setComments((prev) => [...prev, { ...c, id, ts: Date.now() }]);
+  }, []);
+  const remove = useCallback(
+    (id: string) => setComments((prev) => prev.filter((c) => c.id !== id)),
+    [],
+  );
+  const clear = useCallback(() => setComments([]), []);
+
+  return { comments, record, remove, clear };
+}
 
 /* --------------------------------------------------------------- helpers */
 
@@ -159,12 +156,20 @@ function parseStatements(ui: string): Record<string, string> {
 
 export type PartDiff = { before: string | null; after: string; seq: number };
 
-function postFeedback(body: Partial<Feedback> & { kind: Feedback["kind"]; text: string }) {
-  return fetch("/api/feedback", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  }).catch(() => {});
+/** Put text on the clipboard, falling back when the async API is unavailable. */
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
 }
 
 /* ----------------------------------------------------------------- views */
@@ -195,163 +200,54 @@ function EmptyState() {
   );
 }
 
-/** Conversation log for overall questions and the agent's answers. */
-function Conversation({
-  items,
-  onReply,
-  readIds,
-  answeredIds,
-}: {
-  items: Feedback[];
-  onReply: (m: Feedback) => void;
-  readIds: Set<string>;
-  answeredIds: Set<string>;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const count = items.length;
-  // Follow the tail as the conversation grows.
-  useEffect(() => {
-    if (!count) return;
-    ref.current?.scrollTo({ top: ref.current.scrollHeight });
-  }, [count]);
-  if (!count) return null;
-  return (
-    <div
-      ref={ref}
-      className="max-h-44 overflow-y-auto border-t border-black/10 bg-white/60 px-4 py-3 dark:border-white/10 dark:bg-slate-900/40"
-    >
-      <div className="mx-auto flex max-w-3xl flex-col gap-2.5">
-        {items.map((m) => {
-          const agent = m.author === "agent";
-          return (
-            <div
-              key={m.id}
-              className={`group/msg flex gap-2 ${agent ? "flex-row-reverse text-right" : ""}`}
-            >
-              <span
-                className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs ${
-                  agent
-                    ? "bg-indigo-600 text-white"
-                    : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-200"
-                }`}
-              >
-                {agent ? "🤖" : "🧑"}
-              </span>
-              <div
-                className={`max-w-[80%] rounded-2xl px-3 py-1.5 text-sm ${
-                  agent
-                    ? "bg-indigo-50 text-slate-800 dark:bg-indigo-500/15 dark:text-slate-100"
-                    : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                }`}
-              >
-                <p className="whitespace-pre-wrap">{m.text}</p>
-                <div
-                  className={`mt-0.5 flex items-center gap-2 ${agent ? "justify-end" : ""}`}
-                >
-                  <span className="text-[11px] text-slate-400">{fmtTime(m.ts)}</span>
-                  {!agent && <Receipt state={receiptOf(m, readIds, answeredIds)} />}
-                  {agent && (
-                    <button
-                      type="button"
-                      onClick={() => onReply(m)}
-                      className="text-[11px] font-medium text-indigo-500 opacity-0 transition-opacity hover:underline group-hover/msg:opacity-100"
-                    >
-                      ↩ Reply
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 /**
- * Says where a message actually goes. The agent only receives messages while it
- * is blocked in await_feedback; the rest of the time they queue. Saying so
- * beats an Ask bar that looks like a chat and answers like a void.
+ * The feedback tray: overall notes for the active canvas, plus the one exit —
+ * copy everything recorded as a prompt for the agent. difit-style: lumen does
+ * not talk to the agent; the human carries the batch across on the clipboard.
  */
-function Presence({ listening, pending, lastActiveTs }: Presence) {
-  const now = useNow(2000);
-  const queued =
-    pending > 0
-      ? `${pending} queued — the agent will see ${pending === 1 ? "it" : "them"} when it next checks`
-      : null;
-
-  // Listening: blocked in await_feedback, so a message lands instantly.
-  if (listening) {
-    return (
-      <span className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
-        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-        Agent is listening
-      </span>
-    );
-  }
-
-  // Working: not blocked, but it called a tool recently — mid-task, so it will
-  // pick a queued message up very soon.
-  if (lastActiveTs !== null && now - lastActiveTs < ACTIVE_WINDOW_MS) {
-    return (
-      <span
-        className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400"
-        title="The agent is mid-task. A message queues and it will see it shortly."
-      >
-        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
-        {queued ?? "Agent is working…"}
-      </span>
-    );
-  }
-
-  // Idle: gone quiet. Honest that a message may wait.
-  return (
-    <span
-      className="flex items-center gap-1.5 text-xs text-slate-400"
-      title="lumen cannot push to the agent. It will see this the next time it checks for feedback."
-    >
-      <span className="h-1.5 w-1.5 rounded-full bg-slate-300 dark:bg-slate-600" />
-      {queued ?? "Agent is idle right now"}
-    </span>
-  );
-}
-
-/** The always-visible overall-question bar (form #1). */
-function QuestionBar({
-  onAsk,
-  replyTo,
-  onClearReply,
-  presence,
+function FeedbackBar({
+  notes,
+  totalCount,
+  onAddNote,
+  onRemove,
+  onCopy,
+  onClear,
 }: {
-  onAsk: (text: string) => void;
-  replyTo: Feedback | null;
-  onClearReply: () => void;
-  presence: Presence;
+  notes: Comment[];
+  totalCount: number;
+  onAddNote: (text: string) => void;
+  onRemove: (id: string) => void;
+  onCopy: () => void;
+  onClear: () => void;
 }) {
   const [q, setQ] = useState("");
-  const ask = () => {
+  const add = () => {
     if (!q.trim()) return;
-    onAsk(q.trim());
+    onAddNote(q.trim());
     setQ("");
   };
   return (
     <div className="border-t border-black/10 bg-white/80 backdrop-blur dark:border-white/10 dark:bg-slate-900/80">
-      <div className="flex items-center justify-end px-4 pt-1.5">
-        <Presence {...presence} />
-      </div>
-      {replyTo && (
-        <div className="flex items-center gap-2 border-b border-black/5 px-4 py-1.5 text-xs text-slate-500 dark:border-white/5 dark:text-slate-400">
-          <span className="text-indigo-500">↩ Replying to agent:</span>
-          <span className="min-w-0 flex-1 truncate italic">“{replyTo.text}”</span>
-          <button
-            type="button"
-            onClick={onClearReply}
-            className="rounded px-1 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10"
-            title="Cancel reply"
-          >
-            ✕
-          </button>
+      {notes.length > 0 && (
+        <div className="max-h-32 space-y-1.5 overflow-y-auto border-b border-black/5 px-4 py-2 dark:border-white/5">
+          {notes.map((n) => (
+            <div
+              key={n.id}
+              className="group/note flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200"
+            >
+              <span className="mt-0.5 text-xs text-slate-400">📝</span>
+              <p className="min-w-0 flex-1 whitespace-pre-wrap">{n.text}</p>
+              <span className="shrink-0 text-[11px] text-slate-400">{fmtTime(n.ts)}</span>
+              <button
+                type="button"
+                onClick={() => onRemove(n.id)}
+                title="Delete this note"
+                className="shrink-0 rounded px-1 text-slate-400 opacity-0 transition-opacity hover:bg-black/5 hover:text-rose-500 group-hover/note:opacity-100 dark:hover:bg-white/10"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
         </div>
       )}
       <div className="flex items-end gap-2 px-4 py-3">
@@ -359,24 +255,43 @@ function QuestionBar({
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
-            // Enter sends; Shift+Enter is a newline. Never send mid-conversion.
+            // Enter adds; Shift+Enter is a newline. Never add mid-conversion.
             if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
               e.preventDefault();
-              ask();
+              add();
             }
           }}
           maxRows={8}
-          placeholder={replyTo ? "Reply to the agent…" : "Ask your agent about this view…"}
+          placeholder="Add an overall note… (💬 to comment on a part)"
           className="flex-1 resize-none rounded-2xl border border-black/10 bg-white px-4 py-2 text-sm leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
         />
         <button
           type="button"
-          onClick={ask}
+          onClick={add}
           disabled={!q.trim()}
+          className="rounded-full bg-black/5 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-black/10 disabled:opacity-40 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
+        >
+          Add
+        </button>
+        <button
+          type="button"
+          onClick={onCopy}
+          disabled={!totalCount}
+          title="Copy all recorded feedback as a prompt, then paste it into your agent"
           className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
         >
-          {replyTo ? "Reply" : "Ask"}
+          📋 Copy feedback{totalCount ? ` (${totalCount})` : ""}
         </button>
+        {totalCount > 0 && (
+          <button
+            type="button"
+            onClick={onClear}
+            title="Discard all recorded feedback"
+            className="rounded-full px-2 py-2 text-sm text-slate-400 hover:bg-black/5 hover:text-rose-500 dark:hover:bg-white/10"
+          >
+            🗑
+          </button>
+        )}
       </div>
     </div>
   );
@@ -459,21 +374,14 @@ function TabBar({
 
 function App() {
   const [theme, toggleTheme] = useTheme();
-  const { canvases, feedback, connected, presence, readIds } = useLumenSocket();
-  // The user messages an agent reply points back at, so the browser can mark
-  // them "answered" — a stronger receipt than merely "read".
-  const answeredIds = useMemo(() => {
-    const s = new Set<string>();
-    for (const f of feedback) if (f.author === "agent" && f.replyTo) s.add(f.replyTo);
-    return s;
-  }, [feedback]);
+  const { canvases, connected } = useLumenSocket();
+  const { comments, record, remove, clear: clearComments } = useComments();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [viewingSeq, setViewingSeq] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [mode, setMode] = useState(false);
   const [active, setActive] = useState<{ sid: string; el: HTMLElement } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
-  const [replyTo, setReplyTo] = useState<Feedback | null>(null);
 
   // Keep a valid active canvas as tabs come and go.
   const activeCanvas = useMemo(
@@ -512,50 +420,40 @@ function App() {
     setActive(null);
   }
 
-  // Feedback scoped to the active canvas — each tab has its own threads.
-  const canvasFeedback = useMemo(
-    () => feedback.filter((f) => f.canvasId === canvasId),
-    [feedback, canvasId],
+  // Comments scoped to the active canvas — each tab has its own batch.
+  const canvasComments = useMemo(
+    () => comments.filter((c) => c.canvasId === canvasId),
+    [comments, canvasId],
   );
 
   const labels = useMemo(() => parsePartLabels(shown?.ui ?? ""), [shown?.ui]);
-  // Comment threads are keyed by part id, not render seq — an annotation on a
-  // part persists across re-renders (Notion-style), so a user comment and the
-  // agent's reply (posted against a later render) stay in the same thread.
-  // Form/Choice submissions are page-level events like an overall question, so
-  // they share the Ask log rather than hiding inside a part's comment thread.
-  const questions = useMemo(
-    () =>
-      canvasFeedback
-        .filter((f) => f.kind === "question" || f.kind === "submit")
-        .sort((a, b) => a.ts - b.ts),
-    [canvasFeedback],
+  // Comment batches are keyed by part id, not render seq — an annotation on a
+  // part persists across re-renders (Notion-style), so it stays attached while
+  // the agent iterates. Overall notes and off-part submissions live in the tray.
+  const notes = useMemo(
+    () => canvasComments.filter((c) => c.statementId == null).sort((a, b) => a.ts - b.ts),
+    [canvasComments],
   );
-  const userCommentCount = useMemo(
+  const partCommentCount = useMemo(
     () =>
-      canvasFeedback.filter(
-        (f) =>
-          f.kind === "comment" &&
-          f.author === "user" &&
-          f.statementId != null &&
-          f.statementId in labels,
-      ).length,
-    [canvasFeedback, labels],
+      canvasComments.filter((c) => c.statementId != null && c.statementId in labels).length,
+    [canvasComments, labels],
   );
-  // User-comment count per canvas, for the tab badges.
+  // Comment count per canvas, for the tab badges.
   const commentCounts = useMemo(() => {
     const m: Record<string, number> = {};
-    for (const f of feedback) {
-      if (f.kind === "comment" && f.author === "user")
-        m[f.canvasId] = (m[f.canvasId] ?? 0) + 1;
-    }
+    for (const c of comments) m[c.canvasId] = (m[c.canvasId] ?? 0) + 1;
     return m;
-  }, [feedback]);
+  }, [comments]);
 
   // Both memos below key off the shown render's seq and source, not the whole
   // doc: a re-render that reuses the same program must not rebuild the diff.
   const shownSeq = shown?.seq ?? null;
   const shownUi = shown?.ui ?? null;
+
+  // Part id → RHS source of the shown render, quoted in the copied prompt so
+  // the agent sees exactly which statement each comment targets.
+  const statements = useMemo(() => parseStatements(shownUi ?? ""), [shownUi]);
 
   // The render immediately preceding the one on screen — the diff baseline.
   const prevDoc = useMemo(() => {
@@ -590,31 +488,23 @@ function App() {
   const close = useCallback(() => setActive(null), []);
   const commentsFor = useCallback(
     (sid: string) =>
-      canvasFeedback
-        .filter((f) => f.kind === "comment" && f.statementId === sid)
-        .sort((a, b) => a.ts - b.ts),
-    [canvasFeedback],
+      canvasComments.filter((c) => c.statementId === sid).sort((a, b) => a.ts - b.ts),
+    [canvasComments],
   );
   const diffFor = useCallback((sid: string) => diffMap[sid] ?? null, [diffMap]);
   const labelFor = useCallback((sid: string) => labels[sid] ?? sid, [labels]);
   const addComment = useCallback(
-    (sid: string, text: string) => {
-      // Thread an explicit reply onto the agent's latest turn in this part's
-      // thread, so the agent sees the follow-up as answering its own reply.
-      const lastAgent = [...canvasFeedback]
-        .reverse()
-        .find((f) => f.kind === "comment" && f.statementId === sid && f.author === "agent");
-      return postFeedback({
-        kind: "comment",
-        text,
-        canvasId: canvasId ?? undefined,
+    (sid: string, text: string) =>
+      record({
+        canvasId: canvasId ?? "main",
         statementId: sid,
         label: labels[sid] ?? sid,
-        seq: shown?.seq ?? null,
-        replyTo: lastAgent?.id ?? null,
-      });
-    },
-    [canvasFeedback, canvasId, labels, shown?.seq],
+        seq: shownSeq,
+        source: statements[sid] ?? null,
+        text,
+        data: null,
+      }),
+    [record, canvasId, labels, shownSeq, statements],
   );
 
   const ctx: AnnotateCtx = {
@@ -625,9 +515,8 @@ function App() {
     commentsFor,
     diffFor,
     add: addComment,
+    remove,
     labelFor,
-    readIds,
-    answeredIds,
   };
 
   // Stable, so the callbacks that flash a toast don't change identity each
@@ -645,24 +534,35 @@ function App() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-  // Values a Form/Choice collected, on their way to the agent. Only the live
+  // Values a Form/Choice collected, recorded into the batch. Only the live
   // render can submit — a form in the history rail is a record, not an input.
   const isLatest = !!shown && shown.seq === activeCanvas?.current?.seq;
   const submitData = useCallback<SubmitFn>(
-    async ({ data, summary, statementId }) => {
-      await postFeedback({
-        kind: "submit",
-        text: summary,
-        canvasId: canvasId ?? undefined,
+    ({ data, summary, statementId }) => {
+      record({
+        canvasId: canvasId ?? "main",
         statementId: statementId ?? null,
         label: statementId ? (labels[statementId] ?? statementId) : null,
         seq: shownSeq,
+        source: statementId ? (statements[statementId] ?? null) : null,
+        text: summary,
         data,
       });
-      showFlash("Sent to the agent");
+      showFlash("Recorded — copy the feedback when you're done");
     },
-    [canvasId, labels, shownSeq, showFlash],
+    [record, canvasId, labels, shownSeq, statements, showFlash],
   );
+
+  const copyFeedback = async () => {
+    const prompt = buildPrompt(comments);
+    if (!prompt) return;
+    await copyText(prompt);
+    showFlash("Copied — paste it into your agent");
+  };
+  const discardFeedback = () => {
+    clearComments();
+    showFlash("Feedback discarded");
+  };
 
   const clear = () => post("/api/clear", { canvas: canvasId }).catch(() => {});
   const forkCanvas = async () => {
@@ -687,16 +587,16 @@ function App() {
     }
     post("/api/close", { canvas: id }).catch(() => {});
   };
-  const askQuestion = (text: string) => {
-    postFeedback({
-      kind: "question",
+  const addNote = (text: string) => {
+    record({
+      canvasId: canvasId ?? "main",
+      statementId: null,
+      label: null,
+      seq: shownSeq,
+      source: null,
       text,
-      canvasId: canvasId ?? undefined,
-      seq: shown?.seq ?? null,
-      replyTo: replyTo?.id ?? null,
+      data: null,
     });
-    showFlash(replyTo ? "Reply sent to your agent" : "Question sent to your agent");
-    setReplyTo(null);
   };
 
   return (
@@ -747,7 +647,7 @@ function App() {
                   : "bg-black/5 text-slate-600 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200"
               }`}
             >
-              💬 Comment{userCommentCount ? ` (${userCommentCount})` : ""}
+              💬 Comment{partCommentCount ? ` (${partCommentCount})` : ""}
             </button>
           )}
           {shown && canvasId && (
@@ -822,7 +722,7 @@ function App() {
             </aside>
           )}
 
-          {/* canvas + question bar */}
+          {/* canvas + feedback tray */}
           <div className="flex min-w-0 flex-1 flex-col">
             {mode && shown && (
               <div className="border-b border-indigo-200/60 bg-indigo-50/70 px-6 py-1.5 text-xs text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
@@ -864,19 +764,13 @@ function App() {
               </div>
             </main>
             {shown && (
-              <Conversation
-                items={questions}
-                onReply={(m) => setReplyTo(m)}
-                readIds={readIds}
-                answeredIds={answeredIds}
-              />
-            )}
-            {shown && (
-              <QuestionBar
-                onAsk={askQuestion}
-                replyTo={replyTo}
-                onClearReply={() => setReplyTo(null)}
-                presence={presence}
+              <FeedbackBar
+                notes={notes}
+                totalCount={comments.length}
+                onAddNote={addNote}
+                onRemove={remove}
+                onCopy={copyFeedback}
+                onClear={discardFeedback}
               />
             )}
           </div>

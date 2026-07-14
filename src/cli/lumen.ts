@@ -15,16 +15,13 @@ Usage:
   lumen fork <from> [--to <id>] [--title <t>]   Branch a canvas into a new one
   lumen export [canvas] [--format html|oui] [--out <file>]   Save a canvas (standalone HTML, or its source)
   lumen clear [--canvas <id>]            Clear a canvas's view (default 'main')
-  lumen feedback [--wait <secs>]         Drain pending user questions/comments ('--wait' long-polls)
-  lumen reply <text> [--to <id>] [--on <part>]   Reply to the human (threads under a comment/question)
   lumen prompt                           Print the OpenUI Lang guide + component catalog
   lumen help                             Show this help
 
 Env:
   LUMEN_PORT   Port to bind / target (default 4123)
   LUMEN_OPEN   '0' to never auto-open a browser, '1' to force it
-  LUMEN_STATE  Where to persist canvases + threads (default ~/.lumen/state.json; '0' disables)
-  LUMEN_CHANNEL  Push feedback into the agent's session ('1' on, '0' off; default: on for localhost)
+  LUMEN_STATE  Where to persist canvases (default ~/.lumen/state.json; '0' disables)
 `;
 
 function flag(args: string[], name: string): string | undefined {
@@ -182,58 +179,6 @@ async function main() {
         });
         const data: any = await res.json();
         if (data.ok) console.error(`[lumen] forked "${from}" → "${data.canvas}"`);
-        else {
-          console.error(`[lumen] error: ${data.error}`);
-          process.exit(1);
-        }
-      } catch {
-        console.error("[lumen] could not reach the server.");
-        process.exit(1);
-      }
-      break;
-    }
-
-    case "feedback": {
-      const wait = flag(args, "--wait");
-      const q = wait ? `?wait=${Number(wait)}` : "";
-      try {
-        const res = await fetch(`${baseUrl(args)}/api/feedback/pending${q}`);
-        const data: any = await res.json();
-        const items = data.items ?? [];
-        if (!items.length) {
-          console.error("[lumen] no pending feedback");
-        } else {
-          for (const f of items) {
-            const where =
-              f.kind === "comment" ? ` [on ${f.statementId ?? "?"}]` : " [question]";
-            console.log(`${f.id}${where} ${f.text}`);
-          }
-        }
-      } catch {
-        console.error("[lumen] could not reach the server.");
-        process.exit(1);
-      }
-      break;
-    }
-
-    case "reply": {
-      const text = args.find((a) => !a.startsWith("--"));
-      if (!text) {
-        console.error("Usage: lumen reply <text> [--to <message-id>] [--on <part-id>]");
-        process.exit(1);
-      }
-      try {
-        const res = await fetch(`${baseUrl(args)}/api/reply`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            text,
-            replyTo: flag(args, "--to") ?? null,
-            statementId: flag(args, "--on") ?? null,
-          }),
-        });
-        const data: any = await res.json();
-        if (data.ok) console.error(`[lumen] replied (${data.id})`);
         else {
           console.error(`[lumen] error: ${data.error}`);
           process.exit(1);
