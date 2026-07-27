@@ -157,19 +157,33 @@ function parseStatements(ui: string): Record<string, string> {
 
 export type PartDiff = { before: string | null; after: string; seq: number };
 
-/** Put text on the clipboard, falling back when the async API is unavailable. */
-async function copyText(text: string): Promise<void> {
+/**
+ * Put text on the clipboard, falling back when the async API is unavailable.
+ * The async API can also hang indefinitely (e.g. an unfocused document), which
+ * would swallow the "Copied" confirmation — so it races a timeout into the
+ * fallback instead. Returns whether a copy visibly succeeded.
+ */
+async function copyText(text: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
+    await Promise.race([
+      navigator.clipboard.writeText(text),
+      new Promise((_, reject) => setTimeout(reject, 1500)),
+    ]);
+    return true;
   } catch {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand("copy");
-    ta.remove();
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -561,8 +575,10 @@ function App() {
   const copyFeedback = async () => {
     const prompt = buildPrompt(comments);
     if (!prompt) return;
-    await copyText(prompt);
-    showFlash("Copied — paste it into your agent");
+    const ok = await copyText(prompt);
+    showFlash(
+      ok ? "Copied — paste it into your agent" : "Copy failed — is the tab focused?",
+    );
   };
   const discardFeedback = () => {
     clearComments();
