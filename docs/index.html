@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lumen ✦ — a live canvas for your coding agent</title>
+<meta name="description" content="lumen lets a coding agent describe rich UI in OpenUI Lang and renders it live on localhost. MCP server + CLI, feedback by clipboard, no API keys.">
+<style>
+  :root {
+    --bg: #f8fafc; --fg: #0f172a; --muted: #64748b; --card: #ffffff;
+    --border: rgba(0,0,0,.08); --accent: #4f46e5; --accent-soft: #eef2ff;
+    --code-bg: #0f172a; --code-fg: #e2e8f0; --shadow: 0 8px 30px rgba(2,6,23,.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1120; --fg: #e2e8f0; --muted: #94a3b8; --card: #101a30;
+      --border: rgba(255,255,255,.09); --accent: #818cf8; --accent-soft: #1e1b4b;
+      --code-bg: #020617; --code-fg: #e2e8f0; --shadow: 0 8px 30px rgba(0,0,0,.4);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  header.site { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(12px);
+    background: color-mix(in srgb, var(--bg) 82%, transparent); border-bottom: 1px solid var(--border); }
+  .nav { display: flex; align-items: center; gap: 18px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--fg); }
+  .brand .mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px;
+    background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; font-size: 15px; }
+  .nav .links { margin-left: auto; display: flex; gap: 18px; font-size: 14px; }
+  .nav .links a { color: var(--muted); }
+  .hero { padding: 72px 0 28px; text-align: center; }
+  .hero h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 14px; }
+  .hero h1 em { font-style: normal; background: linear-gradient(90deg, #6366f1, #a855f7); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p.lead { max-width: 680px; margin: 0 auto 26px; color: var(--muted); font-size: 18px; }
+  .cta { display: inline-flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .btn { display: inline-block; padding: 10px 22px; border-radius: 999px; font-weight: 600; font-size: 15px; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.primary:hover { text-decoration: none; filter: brightness(1.08); }
+  .btn.ghost { border: 1px solid var(--border); color: var(--fg); background: var(--card); }
+  .flow { margin: 18px auto 0; color: var(--muted); font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; white-space: pre; }
+  .shot { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--border); box-shadow: var(--shadow); }
+  .hero .shot { margin-top: 38px; }
+  section { padding: 64px 0 8px; }
+  section > .wrap > h2 { font-size: 28px; letter-spacing: -.01em; margin: 0 0 6px; }
+  section > .wrap > p.sub { color: var(--muted); margin: 0 0 30px; max-width: 720px; }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  pre { background: var(--code-bg); color: var(--code-fg); border-radius: 12px; padding: 16px 18px;
+    font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-x: auto; }
+  pre .c { color: #7dd3fc; } pre .g { color: #86efac; } pre .m { color: #94a3b8; }
+  .usecase { display: grid; gap: 20px; grid-template-columns: minmax(280px, 5fr) 7fr; align-items: start; margin-bottom: 56px; }
+  .usecase:nth-of-type(even) { grid-template-columns: 7fr minmax(280px, 5fr); }
+  .usecase:nth-of-type(even) .txt { order: 2; }
+  @media (max-width: 800px) { .usecase, .usecase:nth-of-type(even) { grid-template-columns: 1fr; } .usecase:nth-of-type(even) .txt { order: 0; } }
+  .usecase h3 { margin: 0 0 8px; font-size: 20px; }
+  .usecase p { color: var(--muted); font-size: 15px; margin: 0 0 14px; }
+  .usecase .tag { display: inline-block; margin-bottom: 10px; padding: 3px 12px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-weight: 600; }
+  table.components { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  table.components th, table.components td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.components th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  table.components code { background: var(--accent-soft); color: var(--accent); border-radius: 6px; padding: 1.5px 7px; font-size: 12.5px; white-space: nowrap; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+  .steps { counter-reset: n; list-style: none; padding: 0; margin: 0 0 26px; display: grid; gap: 12px; }
+  .steps li { position: relative; padding-left: 46px; color: var(--muted); font-size: 15px; }
+  .steps li strong { color: var(--fg); }
+  .steps li::before { counter-increment: n; content: counter(n); position: absolute; left: 0; top: 1px;
+    width: 30px; height: 30px; display: grid; place-items: center; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 14px; }
+  footer { margin-top: 72px; border-top: 1px solid var(--border); padding: 30px 0 44px; color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
+  .pic-dark { display: none; }
+  @media (prefers-color-scheme: dark) { .pic-dark { display: block; } .pic-light { display: none; } }
+</style>
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap nav">
+    <a class="brand" href="#"><span class="mark">✦</span>lumen</a>
+    <nav class="links">
+      <a href="#use-cases">Use cases</a>
+      <a href="#feedback">Feedback loop</a>
+      <a href="#components">Components</a>
+      <a href="#security">Security</a>
+      <a href="https://github.com/Shinyaigeek/lumen">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <h1>Your coding agent, <em>drawing on a live canvas</em></h1>
+    <p class="lead">
+      lumen lets an agent describe rich UI in a few lines of
+      <a href="https://openui.com">OpenUI Lang</a> — and renders it live in your browser.
+      Dashboards instead of walls of text, forms instead of twenty questions.
+      An MCP server and a CLI, all on localhost, no API keys.
+    </p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/Shinyaigeek/lumen#quick-start">Quick start</a>
+      <a class="btn ghost" href="https://github.com/Shinyaigeek/lumen">Source on GitHub</a>
+    </div>
+    <div class="flow">agent ──(render_ui / lumen render)──▶  lumen server ──WebSocket──▶  your browser</div>
+    <img class="shot pic-light" src="assets/hero-light.png" alt="The lumen canvas rendering a weekly ops dashboard with stat cards, a line chart and a donut chart" width="1264" height="900">
+    <img class="shot pic-dark" src="assets/hero-dark.png" alt="The lumen canvas in dark mode rendering a weekly ops dashboard" width="1264" height="900">
+  </div>
+</div>
+
+<section>
+  <div class="wrap">
+    <h2>Why a canvas?</h2>
+    <p class="sub">Some things an agent wants to say are not prose. lumen gives it a second channel.</p>
+    <div class="grid3">
+      <div class="card"><h3>🖼 50 typed components</h3><p>Stats, tables, charts, diffs, timelines, forms — Zod-typed, Tailwind-styled, validated server-side so the agent can self-correct.</p></div>
+      <div class="card"><h3>⚡ Live over WebSocket</h3><p>Every render hot-swaps the view. Named canvases become tabs; every canvas keeps its own history rail you can scroll back through.</p></div>
+      <div class="card"><h3>📋 Feedback by clipboard</h3><p>Comment on any part of the view, answer forms, then one button turns the whole batch into a prompt you paste into your agent. Works with any agent.</p></div>
+      <div class="card"><h3>± GitHub-style diffs</h3><p>When the agent renders again, toggle a unified diff of the program against its predecessor — see exactly what your feedback changed.</p></div>
+      <div class="card"><h3>🔒 Localhost, defended</h3><p>Origin-checked requests, pinned Host, no CORS surface. No network calls, no API keys — the agent is the model.</p></div>
+      <div class="card"><h3>📦 Export &amp; persist</h3><p>Canvases survive restarts. Export any view as a self-contained HTML file — or as the OpenUI source that produced it.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="use-cases">
+  <div class="wrap">
+    <h2>Four things it's actually good at</h2>
+    <p class="sub">All four views below were rendered by an agent through the real pipeline — each one is a handful of lines of OpenUI Lang.</p>
+
+    <div class="usecase">
+      <div class="txt">
+        <span class="tag">Reporting</span>
+        <h3>Status dashboards</h3>
+        <p>Ask for "this week in numbers" and get stat cards, charts and a timeline instead of a bulleted list. Sortable, paged tables handle the long stuff.</p>
+        <pre>root = Page("Acme · Weekly Ops", [kpis, mid, notes])
+kpis = Grid([k1, k2, k3, k4], 4)
+k1 = Stat("MRR", "$82.4k", "+6.1%", "up")
+traffic = BarChart([t1, t2, t3, t4, t5], "Sessions by day")
+mix = Donut([m1, m2, m3], "Plan mix")</pre>
+      </div>
+      <img class="shot" src="assets/usecase-dashboard.png" alt="Weekly ops dashboard with four KPI stat cards, a sessions line chart, a plan-mix donut and a timeline" loading="lazy">
+    </div>
+
+    <div class="usecase">
+      <div class="txt">
+        <span class="tag">Code review</span>
+        <h3>Change walkthroughs</h3>
+        <p>An agent explaining its own diff: the plan with per-step state, the files it touched, the patch itself with syntax-coloured +/− rows, and the test run that proves it.</p>
+        <pre>plan = Steps([p1, p2, p3, p4], "Plan")
+files = FileTree([f1, f2, f3], "Files touched")
+patch = Diff("--- a/src/api/fetchUser.ts\n...", "src/api/fetchUser.ts", "typescript")
+tests = Terminal("bun test ...", "bun test", 0)</pre>
+      </div>
+      <img class="shot" src="assets/usecase-review.png" alt="A change walkthrough with a step plan, file tree, unified diff and passing test output" loading="lazy">
+    </div>
+
+    <div class="usecase">
+      <div class="txt">
+        <span class="tag">Decisions</span>
+        <h3>Approvals that come back as data</h3>
+        <p>Instead of asking in prose, the agent renders the question: a Choice for the decision, a Form for the overrides. Your answers reach it as exact structured JSON — <code>{"decision":"deploy","region":"eu-west-1","replicas":6}</code> — not parsed prose.</p>
+        <pre>pick = Choice([yes, hold, abort], "Ready to ship?", "decision")
+cfg = Form([region, replicas, canary, notes], "Save overrides")
+region = Select("region", ["us-east-1", "eu-west-1"], "Region")
+replicas = Slider("replicas", "Replicas", 2, 12, 1, 6)</pre>
+      </div>
+      <img class="shot" src="assets/usecase-deploy.png" alt="A deploy approval view with a warning, a pre-flight checklist, decision buttons and a rollout overrides form" loading="lazy">
+    </div>
+
+    <div class="usecase">
+      <div class="txt">
+        <span class="tag">Operations</span>
+        <h3>Incident timelines</h3>
+        <p>Postmortems read better as gauges, sparklines, a timeline and an error-rate heatmap than as paragraphs. The follow-up checklist keeps its state across re-renders.</p>
+        <pre>g1 = Gauge(94, "SLO budget left", 100, "#10b981")
+spark = Sparkline([320, 340, 2100, ...], "p99 latency (ms)")
+tl = Timeline([t1, t2, t3, t4, t5])
+hm = Heatmap([h1, h2, h3], cols, "Error rate by service")</pre>
+      </div>
+      <img class="shot" src="assets/usecase-incident.png" alt="An incident postmortem with SLO gauges, a latency sparkline, an event timeline and an error-rate heatmap" loading="lazy">
+    </div>
+  </div>
+</section>
+
+<section id="feedback">
+  <div class="wrap">
+    <h2>The feedback loop</h2>
+    <p class="sub">lumen never speaks into your agent's session. Your review travels through you — like a code review, for UI.</p>
+    <ol class="steps">
+      <li><strong>Comment on a part.</strong> Toggle comment mode and click any block — an inline popover anchors to it, Notion-style, and records the part's statement id.</li>
+      <li><strong>Answer forms and choices.</strong> Submitted values are recorded into the same batch as exact structured data.</li>
+      <li><strong>Copy feedback.</strong> One button turns the batch into a prompt. Paste it into any agent — it knows exactly which statement every remark targets.</li>
+      <li><strong>See what changed.</strong> When the agent re-renders, the <strong>± Diff</strong> toggle shows a GitHub-style unified diff against the previous render.</li>
+    </ol>
+    <img class="shot" src="assets/feedback-flow.gif" alt="Animated flow: enabling comment mode, writing an anchored comment on a gauge, adding an overall note, and the copy-feedback button counting the batch" loading="lazy" style="max-width:880px;margin:0 auto;display:block">
+    <p class="sub" style="margin-top:26px">What lands on your clipboard:</p>
+    <pre><span class="m">Feedback on your lumen view (canvas "incident"). Parts are named by their
+statement id in the OpenUI Lang program you rendered; `data:` lines are
+Form/Choice answers. Address each point, then update the view with render_ui.</span>
+
+Part <span class="c">`g1`</span> (render #4):
+  g1 = Gauge(94, "SLO budget left", 100, "#10b981")
+  <span class="g">&gt; Show the burn-rate trend next to this gauge</span>
+
+Part <span class="c">`pick`</span> (canvas "deploy", render #3):
+  pick = Choice([yes, hold, abort], "Ready to ship?", "decision")
+  <span class="g">data: {"decision":"deploy"}</span></pre>
+    <p class="sub" style="margin-top:26px">And when the agent renders again:</p>
+    <img class="shot" src="assets/diff-mode.png" alt="Diff mode showing a GitHub-style unified diff between two renders, with changed statements highlighted" loading="lazy">
+  </div>
+</section>
+
+<section id="components">
+  <div class="wrap">
+    <h2>The component library</h2>
+    <p class="sub">50 components, one authoritative catalog — <code style="background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:1.5px 7px">lumen prompt</code> (or the <code style="background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:1.5px 7px">get_ui_guide</code> tool) prints it, generated from the same definitions the browser renders, so the two never drift.</p>
+    <div class="tablewrap">
+      <table class="components">
+        <tr><th>Layout</th><td><code>Page</code> <code>Stack</code> <code>Row</code> <code>Grid</code> <code>Section</code> <code>Card</code> <code>Divider</code></td></tr>
+        <tr><th>Text</th><td><code>Heading</code> <code>Text</code> <code>Markdown</code> <code>Code</code> <code>Badge</code></td></tr>
+        <tr><th>Data</th><td><code>Stat</code> <code>Table</code> <code>KeyValue</code> <code>List</code> <code>Timeline</code> <code>Progress</code></td></tr>
+        <tr><th>Feedback</th><td><code>Alert</code> <code>Callout</code></td></tr>
+        <tr><th>Interactive</th><td><code>Button</code> <code>Link</code> <code>Tabs</code> <code>Accordion</code></td></tr>
+        <tr><th>Charts</th><td><code>BarChart</code> <code>LineChart</code> <code>AreaChart</code> <code>Donut</code> <code>Sparkline</code> <code>Gauge</code> <code>Heatmap</code></td></tr>
+        <tr><th>Media</th><td><code>Image</code> <code>Avatar</code> <code>Audio</code></td></tr>
+        <tr><th>Code &amp; change</th><td><code>Diff</code> <code>FileTree</code> <code>Terminal</code> <code>Steps</code> <code>Checklist</code></td></tr>
+        <tr><th>Status</th><td><code>Spinner</code> <code>Skeleton</code> <code>Empty</code></td></tr>
+        <tr><th>Input</th><td><code>Form</code> <code>TextInput</code> <code>Textarea</code> <code>Select</code> <code>Checkbox</code> <code>RadioGroup</code> <code>Slider</code> <code>Choice</code></td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="quickstart">
+  <div class="wrap">
+    <h2>Quick start</h2>
+    <p class="sub">Requires <a href="https://bun.sh">Bun</a> ≥ 1.1. Nothing else.</p>
+    <pre><span class="m"># get it running</span>
+git clone https://github.com/Shinyaigeek/lumen.git &amp;&amp; cd lumen
+bun install &amp;&amp; bun run build
+
+<span class="m"># wire it into Claude Code — it will spawn lumen for you</span>
+bun src/cli/lumen.ts setup          <span class="m"># --user for every project</span>
+
+<span class="m"># or drive it by hand</span>
+bun run serve
+echo 'root = Page("Hello", [s])
+s = Stat("Revenue", "$1.2M", "+12%", "up")' | bun src/cli/lumen.ts render -</pre>
+  </div>
+</section>
+
+<section id="security">
+  <div class="wrap">
+    <h2>Security</h2>
+    <p class="sub">
+      A localhost bind is not a trust boundary — any page you have open can talk to
+      <code style="background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:1.5px 7px">http://localhost:4123</code>.
+      So lumen treats the <strong>origin</strong> as the boundary: every request and WebSocket upgrade is
+      origin-checked, <code style="background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:1.5px 7px">Host</code> is pinned to loopback
+      (DNS-rebinding safe), and POSTs must be JSON so nothing rides the CORS simple-request lane.
+      Rendered output is data, not code — a fixed component set, no eval, no raw-HTML sink.
+      Exported HTML is inert by construction. The guard's four end-to-end attacks are pinned in
+      <a href="https://github.com/Shinyaigeek/lumen/blob/main/test/guard.test.ts">test/guard.test.ts</a>;
+      report vulnerabilities via <a href="https://github.com/Shinyaigeek/lumen/blob/main/SECURITY.md">SECURITY.md</a>.
+    </p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>MIT — built on <a href="https://github.com/thesysdev/openui">OpenUI</a> by thesys.</span>
+    <a href="https://github.com/Shinyaigeek/lumen">GitHub</a>
+    <a href="https://github.com/Shinyaigeek/lumen/blob/main/CONTRIBUTING.md">Contributing</a>
+    <a href="https://github.com/Shinyaigeek/lumen/blob/main/SECURITY.md">Security</a>
+  </div>
+</footer>
+
+</body>
+</html>

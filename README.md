@@ -2,6 +2,10 @@
 
 **A live canvas that lets a coding agent describe rich UI — and see it rendered in your browser.**
 
+[**📖 Documentation site**](https://shinyaigeek.github.io/lumen/) — the use cases, the feedback loop, and diff mode, in pictures.
+
+![The lumen canvas rendering a weekly ops dashboard an agent described in OpenUI Lang](docs/assets/hero-light.png)
+
 Your agent doesn't return a wall of text. It calls a tool, describes an interface
 in a compact declarative language ([OpenUI Lang](https://openui.com) by
 thesys), and lumen renders it live on `localhost` with a polished,
@@ -14,7 +18,7 @@ markdown, callouts, and more.
 ```
 
 - **Two ways in** — an **MCP server** (for Claude Code & other agents) and a **CLI**.
-- **Rich components** — ~29 Tailwind components (layout, data, charts, feedback, interactive).
+- **Rich components** — 50 Tailwind components (layout, data, charts, media, feedback, interactive).
 - **Live** — every render hot-swaps the browser view over a WebSocket; a history rail keeps past renders.
 - **Feedback by clipboard, [difit](https://github.com/yoshiko-pg/difit)-style** — comment on any part of the view, then **Copy feedback** turns the batch into one prompt you paste into your agent. Works with any agent; no extra tools, flags, or push channel.
 - **Self-correcting** — `render_ui` validates the program server-side and reports unknown components / missing props back to the agent.
@@ -199,7 +203,7 @@ always-in-sync catalog. Component families:
 | **Feedback** | `Alert` `Callout` |
 | **Interactive** | `Button` `Link` `Tabs` `Accordion` |
 | **Charts** | `BarChart` `LineChart` `AreaChart` `Donut` `Sparkline` `Gauge` `Heatmap` |
-| **Media** | `Image` `Avatar` |
+| **Media** | `Image` `Avatar` `Audio` |
 | **Code & change** | `Diff` `FileTree` `Terminal` `Steps` `Checklist` |
 | **Input** | `Form` `TextInput` `Textarea` `Select` `Checkbox` `RadioGroup` `Slider` `Choice` |
 
