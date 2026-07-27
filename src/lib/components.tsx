@@ -1109,6 +1109,32 @@ const Avatar = defineComponent({
   },
 });
 
+const Audio = defineComponent({
+  name: "Audio",
+  description:
+    "An audio player so the human can listen to a clip. `src` is a URL or a data: URI (e.g. `data:audio/mpeg;base64,…`). Optional `label` above and `caption` below.",
+  props: z.object({
+    src: z.string().describe("Audio URL or data: URI"),
+    label: z.string().optional().describe("Title shown above the player"),
+    caption: z.string().optional().describe("Small caption shown below the player"),
+  }),
+  component: ({ props }: R) => (
+    <figure className="rounded-xl border border-black/10 p-3 dark:border-white/10">
+      {props.label && (
+        <figcaption className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          {props.label}
+        </figcaption>
+      )}
+      <audio controls src={props.src} className="w-full">
+        <track kind="captions" />
+      </audio>
+      {props.caption && (
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{props.caption}</p>
+      )}
+    </figure>
+  ),
+});
+
 /* --------------------------------------------------------------- library */
 
 export const COMPONENTS = [
@@ -1145,6 +1171,7 @@ export const COMPONENTS = [
   HeatmapC,
   Image,
   Avatar,
+  Audio,
   ...CODING_COMPONENTS,
   ...STATUS_COMPONENTS,
   ...INPUT_COMPONENTS,
@@ -1174,7 +1201,7 @@ export const COMPONENT_GROUPS = [
       "Heatmap",
     ],
   },
-  { name: "Media", components: ["Image", "Avatar"] },
+  { name: "Media", components: ["Image", "Avatar", "Audio"] },
   { name: "Code & change", components: CODING_COMPONENT_NAMES },
   { name: "Status", components: STATUS_COMPONENT_NAMES },
   { name: "Input (sends data back to you)", components: INPUT_COMPONENT_NAMES },
