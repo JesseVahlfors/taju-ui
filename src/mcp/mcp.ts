@@ -14,12 +14,24 @@ import {
 import { buildStandaloneHtml } from "../server/export";
 import { serverInstructions } from "../lib/instructions";
 import { guide } from "../lib/library";
-import { validate } from "../lib/validate";
+import { check } from "../lib/validate";
 
 export async function runMcp(opts: { host?: string } = {}) {
   const port = Number(process.env.LUMEN_PORT ?? 4123);
   const host = opts.host ?? process.env.LUMEN_HOST;
-  const app: LumenServer = createServer({ port, host });
+  let app: LumenServer;
+  try {
+    app = createServer({ port, host });
+  } catch (e) {
+    if ((e as { code?: string }).code === "EADDRINUSE") {
+      logInfo(
+        `port ${port} is already in use — probably another lumen (or an old one still running). ` +
+          `Stop it or set LUMEN_PORT to a free port.`,
+      );
+      process.exit(1);
+    }
+    throw e;
+  }
   logInfo(`web UI at ${app.url} — open it to watch renders live`);
   if (process.env.LUMEN_OPEN === "1") openBrowser(app.url);
 
@@ -305,12 +317,27 @@ export async function runMcp(opts: { host?: string } = {}) {
         };
       }
       const canvasArg = (args as any)?.canvas ? String((args as any).canvas) : null;
+      // Refuse programs with no usable root before touching the canvas — they
+      // would blank the view and pollute the history with junk renders.
+      const { fatal, warnings } = check(ui);
+      if (fatal) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text:
+                `Error: ${fatal}\n\nNothing was rendered — the canvas kept its previous view.` +
+                (warnings.length ? `\n\nAlso:\n- ${warnings.join("\n- ")}` : ""),
+            },
+          ],
+        };
+      }
       const { doc, canvasId } = app.render(ui, title, canvasArg);
       if (!opened) {
         opened = true;
         if (process.env.LUMEN_OPEN !== "0") openBrowser(app.url);
       }
-      const warnings = validate(ui);
       let text = `Rendered (seq ${doc.seq}) on canvas "${canvasId}" at ${app.url} — the browser view updated live.`;
       // A form or a choice is a question: end the turn and say where the answer
       // comes from, or the human fills a form nobody asked to see back.

@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import type { Server } from "bun";
 import { guide } from "../lib/library";
+import { check } from "../lib/validate";
 import { createSaver, load, resolveStatePath } from "./persist";
 import { buildStandaloneHtml, exportFilename, type ExportFormat } from "./export";
 import { guard } from "./guard";
@@ -123,8 +124,20 @@ export function createServer(
         if (!body.ui || typeof body.ui !== "string") {
           return json({ ok: false, error: "Missing 'ui' string" }, 400);
         }
+        // A program with no usable root would blank the canvas with no
+        // explanation and pollute the history — refuse it instead.
+        const { fatal, warnings } = check(body.ui);
+        if (fatal) {
+          return json({ ok: false, error: fatal, warnings }, 422);
+        }
         const { doc, canvasId } = render(body.ui, body.title ?? null, body.canvas ?? null);
-        return json({ ok: true, seq: doc.seq, canvas: canvasId, url: publicUrl() });
+        return json({
+          ok: true,
+          seq: doc.seq,
+          canvas: canvasId,
+          url: publicUrl(),
+          warnings,
+        });
       }
       if (path === "/api/fork" && req.method === "POST") {
         const body = (await req.json().catch(() => ({}))) as {

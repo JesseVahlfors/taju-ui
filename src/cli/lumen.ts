@@ -39,6 +39,22 @@ function baseUrl(args: string[]): string {
   return flag(args, "--url") ?? `http://localhost:${port(args)}`;
 }
 
+/** createServer, but a taken port dies with one line instead of a stack trace. */
+function tryCreateServer(opts: Parameters<typeof createServer>[0]) {
+  try {
+    return createServer(opts);
+  } catch (e) {
+    if ((e as { code?: string }).code === "EADDRINUSE") {
+      console.error(
+        `[lumen] port ${opts?.port ?? 4123} is already in use — probably another lumen. ` +
+          `Pick a different one with --port or LUMEN_PORT.`,
+      );
+      process.exit(1);
+    }
+    throw e;
+  }
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
 
@@ -57,7 +73,7 @@ async function main() {
     }
 
     case "serve": {
-      const app = createServer({ port: port(args), host: flag(args, "--host") });
+      const app = tryCreateServer({ port: port(args), host: flag(args, "--host") });
       console.error(`[lumen] serving at ${app.url}`);
       console.error(`[lumen] point 'lumen render' or your agent's MCP client here.`);
       if (!has(args, "--no-open") && process.env.LUMEN_OPEN !== "0") {
@@ -93,8 +109,10 @@ async function main() {
           console.error(
             `[lumen] rendered (seq ${data.seq}) on canvas "${data.canvas}" at ${data.url}`,
           );
+          for (const w of data.warnings ?? []) console.error(`[lumen] warning: ${w}`);
         } else {
           console.error(`[lumen] error: ${data.error}`);
+          for (const w of data.warnings ?? []) console.error(`[lumen] warning: ${w}`);
           process.exit(1);
         }
       } catch {

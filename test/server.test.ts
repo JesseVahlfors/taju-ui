@@ -78,3 +78,38 @@ describe("canvases", () => {
     expect(state.canvases.map((c) => c.id)).toEqual([DEFAULT_CANVAS]);
   });
 });
+
+describe("/api/render validation", () => {
+  const post = async (ui: string) => {
+    const res = await fetch(`${app.url}/api/render`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ui }),
+    });
+    return { status: res.status, data: (await res.json()) as any };
+  };
+
+  test("refuses a program with no usable root instead of blanking the canvas", async () => {
+    app.render('root = Page("kept")', null, null);
+    const { status, data } = await post("root = = Page(");
+    expect(status).toBe(422);
+    expect(data.ok).toBe(false);
+    expect(data.error).toContain("nothing-to-render");
+    // The canvas kept its previous view and its history gained no junk entry.
+    expect(app.current()?.ui).toBe('root = Page("kept")');
+    expect(app.listCanvases()[0]!.history).toHaveLength(1);
+  });
+
+  test("renders permissively but returns warnings for advisory problems", async () => {
+    const { status, data } = await post('root = Page("t", [a])\na = Wombat("hi")');
+    expect(status).toBe(200);
+    expect(data.ok).toBe(true);
+    expect(data.warnings.join()).toContain("unknown-component");
+  });
+
+  test("a clean program renders with no warnings", async () => {
+    const { data } = await post('root = Page("t", [s])\ns = Stat("MRR", "$1M")');
+    expect(data.ok).toBe(true);
+    expect(data.warnings).toEqual([]);
+  });
+});

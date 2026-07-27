@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { COMPONENTS, COMPONENT_GROUPS } from "../src/lib/components";
 import { EXAMPLES, guide } from "../src/lib/library";
-import { validate } from "../src/lib/validate";
+import { check, validate } from "../src/lib/validate";
 
 describe("component library", () => {
   test("every component has a unique name", () => {
@@ -50,10 +50,33 @@ describe("validate", () => {
     expect(warning).toContain("missing");
   });
 
+  test("reports a statement that nothing references", () => {
+    const warnings = validate('root = Page("t", [a])\na = Text("hi")\nb = Text("never")');
+    expect(warnings.join()).toContain("orphaned-statement");
+    expect(warnings.join()).toContain("'b'");
+  });
+
   // The agent copies these; if one drifts out of sync with the components it
   // teaches a program that does not parse.
   test("the guide's own examples validate cleanly", () => {
     expect(EXAMPLES.length).toBeGreaterThan(0);
     for (const ex of EXAMPLES) expect(validate(ex)).toEqual([]);
+  });
+});
+
+describe("check", () => {
+  test("flags a program with no usable root as fatal", () => {
+    const { fatal } = check("root = = Page(");
+    expect(fatal).toContain("nothing-to-render");
+  });
+
+  test("a well-formed program is not fatal", () => {
+    expect(check('root = Page("t")').fatal).toBeNull();
+  });
+
+  test("advisory problems are warnings, not fatal", () => {
+    const result = check('root = Page("t", [ghost])');
+    expect(result.fatal).toBeNull();
+    expect(result.warnings.join()).toContain("unresolved-reference");
   });
 });
