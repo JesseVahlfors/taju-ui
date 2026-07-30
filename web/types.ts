@@ -39,5 +39,10 @@ export type Comment = {
   text: string;
   /** For a Form/Choice submission: the exact field values. */
   data: Record<string, unknown> | null;
+  /**
+   * Marked addressed by the human. Kept (so the popover still shows the
+   * history of a part) but left out of the copied prompt.
+   */
+  resolved?: boolean;
   ts: number;
 };

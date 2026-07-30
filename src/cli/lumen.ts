@@ -2,15 +2,18 @@
 import { createServer, openBrowser } from "../server/app";
 import { guide } from "../lib/library";
 import { runMcp } from "../mcp/mcp";
-import { runSetup, setupReport } from "./setup";
+import { CLIENT_IDS, runSetup, setupReport, type ClientId } from "./setup";
 
 const HELP = `lumen — a live canvas for agent-described rich UI
 
 Usage:
-  lumen setup [--user] [--port <n>] [--dry-run]       Register lumen with Claude Code so it starts automatically
+  lumen setup [--user] [--client <c>] [--port <n>] [--host <h>] [--dry-run]
+                                         Register lumen with your agent's client so it starts automatically
+                                         (--client: claude|cursor|windsurf|vscode|gemini|zed|codex)
   lumen serve [--port <n>] [--host <h>] [--no-open]   Start the web UI server (for CLI-driven rendering)
   lumen mcp   [--port <n>] [--host <h>]               Run as an MCP server over stdio (for coding agents)
   lumen render <file|-> [--title <t>] [--canvas <id>]   Send an OpenUI Lang doc ('-' = stdin)
+  lumen patch  <file|-> [--canvas <id>] [--title <t>]   Update only the statements the fragment names
   lumen canvases                         List open canvases (browser tabs)
   lumen fork <from> [--to <id>] [--title <t>]   Branch a canvas into a new one
   lumen export [canvas] [--format html|oui] [--out <file>]   Save a canvas (standalone HTML, or its source)
@@ -20,6 +23,9 @@ Usage:
 
 Env:
   LUMEN_PORT   Port to bind / target (default 4123)
+  LUMEN_HOST   Address to bind (default localhost). '0.0.0.0' serves every
+               interface so another device can open the canvas — anyone who can
+               reach the port can then read and render to it.
   LUMEN_OPEN   '0' to never auto-open a browser, '1' to force it
   LUMEN_STATE  Where to persist canvases (default ~/.lumen/state.json; '0' disables)
 `;
@@ -63,7 +69,20 @@ async function main() {
       const scope = has(args, "--user") ? "user" : "project";
       const dryRun = has(args, "--dry-run");
       try {
-        const result = runSetup({ scope, port: port(args), dryRun });
+        const client = (flag(args, "--client") ?? "claude") as ClientId;
+        if (!CLIENT_IDS.includes(client)) {
+          console.error(
+            `[lumen] unknown --client "${client}" — try one of ${CLIENT_IDS.join(", ")}`,
+          );
+          process.exit(1);
+        }
+        const result = runSetup({
+          scope,
+          client,
+          port: port(args),
+          host: flag(args, "--host") ?? process.env.LUMEN_HOST,
+          dryRun,
+        });
         console.error(setupReport(result, dryRun));
       } catch (e) {
         console.error(`[lumen] ${(e as Error).message}`);
@@ -75,6 +94,13 @@ async function main() {
     case "serve": {
       const app = tryCreateServer({ port: port(args), host: flag(args, "--host") });
       console.error(`[lumen] serving at ${app.url}`);
+      for (const u of app.lan) console.error(`[lumen] also reachable at ${u}`);
+      if (app.lan.length) {
+        console.error(
+          `[lumen] bound to every interface — anyone who can reach this port can read ` +
+            `your canvases and render to them. Keep it to trusted networks.`,
+        );
+      }
       console.error(`[lumen] point 'lumen render' or your agent's MCP client here.`);
       if (!has(args, "--no-open") && process.env.LUMEN_OPEN !== "0") {
         openBrowser(app.url);
@@ -119,6 +145,47 @@ async function main() {
         console.error(
           `[lumen] could not reach ${url}. Start it first with 'lumen serve' (or run the MCP server).`,
         );
+        process.exit(1);
+      }
+      break;
+    }
+
+    case "patch": {
+      const src = args[0];
+      if (!src) {
+        console.error("Usage: lumen patch <file|->");
+        process.exit(1);
+      }
+      const ui = src === "-" ? await Bun.stdin.text() : await Bun.file(src).text();
+      const url = `${baseUrl(args)}/api/patch`;
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ui,
+            canvas: flag(args, "--canvas") ?? null,
+            title: flag(args, "--title") ?? null,
+          }),
+        });
+        const data: any = await res.json();
+        if (data.ok) {
+          const changed = [
+            data.replaced?.length ? `replaced ${data.replaced.join(", ")}` : null,
+            data.added?.length ? `added ${data.added.join(", ")}` : null,
+          ]
+            .filter(Boolean)
+            .join("; ");
+          console.error(
+            `[lumen] patched canvas "${data.canvas}" (seq ${data.seq}) — ${changed || "nothing matched"}`,
+          );
+          for (const w of data.warnings ?? []) console.error(`[lumen] warning: ${w}`);
+        } else {
+          console.error(`[lumen] error: ${data.error}`);
+          process.exit(1);
+        }
+      } catch {
+        console.error(`[lumen] could not reach ${url}.`);
         process.exit(1);
       }
       break;

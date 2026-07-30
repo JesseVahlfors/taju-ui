@@ -115,3 +115,30 @@ describe("buildPrompt", () => {
     expect(two).toContain('Part `b` (canvas "scratch"):');
   });
 });
+
+// Round two of a review must not re-send what round one already fixed: the
+// agent would redo the work and report the same change twice.
+describe("resolved comments", () => {
+  test("a resolved comment is left out of the prompt", () => {
+    const out = buildPrompt([
+      c({ statementId: "a", text: "fixed already", resolved: true }),
+      c({ statementId: "b", text: "still wrong" }),
+    ]);
+    expect(out).toContain("still wrong");
+    expect(out).not.toContain("fixed already");
+    expect(out).not.toContain("`a`");
+  });
+
+  test("a batch with nothing left outstanding produces no prompt at all", () => {
+    expect(buildPrompt([c({ text: "done", resolved: true })])).toBe("");
+  });
+
+  test("the canvas list only names canvases that still have something to say", () => {
+    const out = buildPrompt([
+      c({ canvasId: "side", text: "done", resolved: true }),
+      c({ canvasId: "main", text: "open" }),
+    ]);
+    expect(out).toContain('canvas "main"');
+    expect(out).not.toContain("side");
+  });
+});

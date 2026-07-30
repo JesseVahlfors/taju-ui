@@ -35,6 +35,8 @@ export type AnnotateCtx = {
   diffFor: (sid: string) => PartDiff | null;
   add: (sid: string, text: string, quote: string | null) => void;
   remove: (id: string) => void;
+  /** Mark a comment addressed, so the next copied prompt leaves it out. */
+  resolve: (id: string, resolved: boolean) => void;
   labelFor: (sid: string) => string;
 };
 
@@ -48,6 +50,7 @@ const Ctx = createContext<AnnotateCtx>({
   diffFor: () => null,
   add: () => {},
   remove: () => {},
+  resolve: () => {},
   labelFor: (s) => s,
 });
 
@@ -73,13 +76,19 @@ export function Annotatable({
   // diff mode and in the popover's diff card, not as decoration on the canvas.
   if (!statementId || !c.mode) return <>{children}</>;
 
-  const count = c.commentsFor(statementId).length;
+  const all = c.commentsFor(statementId);
+  // The badge counts what is still outstanding: a part whose remarks are all
+  // resolved should stop shouting, without losing them.
+  const count = all.filter((cm) => !cm.resolved).length;
+  const settled = !count && all.length > 0;
   const isActive = c.active?.sid === statementId;
   const ring = isActive
     ? "ring-2 ring-indigo-400"
     : count
       ? "ring-1 ring-amber-300/70 bg-amber-50/50 dark:bg-amber-400/[0.06] dark:ring-amber-400/25"
-      : "hover:bg-black/[0.03] dark:hover:bg-white/[0.05]";
+      : settled
+        ? "ring-1 ring-emerald-300/60 dark:ring-emerald-400/20"
+        : "hover:bg-black/[0.03] dark:hover:bg-white/[0.05]";
 
   return (
     // Clicking anywhere on a part opens its comment — a mouse convenience that
@@ -103,7 +112,13 @@ export function Annotatable({
       {children}
       <button
         type="button"
-        title={count ? `${count} comment(s)` : "Comment"}
+        title={
+          count
+            ? `${count} comment(s)`
+            : settled
+              ? `${all.length} resolved comment(s)`
+              : "Comment"
+        }
         onClick={(e) => {
           e.stopPropagation();
           if (ref.current) c.toggle(statementId, ref.current);
@@ -111,10 +126,12 @@ export function Annotatable({
         className={`absolute -right-2.5 -top-2.5 z-10 flex h-6 items-center justify-center gap-0.5 rounded-full px-1.5 text-xs font-semibold shadow-sm transition-opacity ${
           count
             ? "bg-indigo-600 text-white opacity-100"
-            : "bg-white text-slate-500 opacity-0 ring-1 ring-black/10 group-hover/annot:opacity-100 dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
+            : settled
+              ? "bg-emerald-600 text-white opacity-100"
+              : "bg-white text-slate-500 opacity-0 ring-1 ring-black/10 group-hover/annot:opacity-100 dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
         }`}
       >
-        <span aria-hidden>💬</span>
+        <span aria-hidden>{settled ? "✓" : "💬"}</span>
         {count > 0 && <span className="tabular-nums">{count}</span>}
       </button>
     </div>
@@ -288,17 +305,46 @@ export function CommentPopover() {
           comments.map((cm) => (
             <div
               key={cm.id}
-              className="group/cmt rounded-lg bg-slate-100 px-3 py-1.5 dark:bg-slate-800"
+              className={`group/cmt rounded-lg px-3 py-1.5 ${
+                cm.resolved
+                  ? "bg-emerald-50 dark:bg-emerald-500/10"
+                  : "bg-slate-100 dark:bg-slate-800"
+              }`}
             >
               {/* A part's popover lists every comment on it, so each one has to
                   say whether it was about the whole part or one passage — except
                   the passage already shown above as the current target. */}
               {cm.quote && cm.quote !== quote && <Quote text={cm.quote} />}
-              <p className="whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-200">
+              <p
+                className={`whitespace-pre-wrap text-sm ${
+                  cm.resolved
+                    ? "text-slate-400 line-through dark:text-slate-500"
+                    : "text-slate-700 dark:text-slate-200"
+                }`}
+              >
                 {cm.text}
               </p>
               <p className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
                 <span>{fmtTime(cm.ts)}</span>
+                {/* Round two of a review should not re-send the points round
+                    one already fixed — the agent then re-does work it has
+                    already done, and says so. */}
+                <button
+                  type="button"
+                  onClick={() => c.resolve(cm.id, !cm.resolved)}
+                  title={
+                    cm.resolved
+                      ? "Send this to your agent again"
+                      : "Mark addressed — leave it out of the next copy"
+                  }
+                  className={`font-medium transition-opacity hover:underline ${
+                    cm.resolved
+                      ? "text-emerald-500"
+                      : "text-emerald-500 opacity-0 group-hover/cmt:opacity-100"
+                  }`}
+                >
+                  {cm.resolved ? "✓ Resolved" : "Resolve"}
+                </button>
                 <button
                   type="button"
                   onClick={() => c.remove(cm.id)}

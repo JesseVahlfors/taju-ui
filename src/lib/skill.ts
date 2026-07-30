@@ -61,6 +61,31 @@ ms = Stat("Duration", "1.9s", "-0.4s", "down")
 out = Terminal(o, "bun test", 0)
 o = "bun test v1.1.0\\n\\n 128 pass\\n 0 fail\\n Ran 128 tests across 9 files. [1.94s]"`,
   },
+  {
+    title: "Explaining how parts connect",
+    when: "Anything you would otherwise describe as 'A calls B, which writes to C'. FileTree covers hierarchy; Graph covers everything else.",
+    ui: `root = Page("How a render reaches the browser", [g, detail])
+g = Graph([n1, n2, n3, n4], [e1, e2, e3], "Render path")
+n1 = { id: "agent", label: "your agent", note: "render_ui" }
+n2 = { id: "mcp", label: "MCP server", note: "validates the program" }
+n3 = { id: "ws", label: "WebSocket", tone: "info" }
+n4 = { id: "web", label: "browser canvas" }
+e1 = { from: "agent", to: "mcp", label: "OpenUI Lang" }
+e2 = { from: "mcp", to: "ws", label: "broadcast" }
+e3 = { from: "ws", to: "web" }
+detail = AnnotatedCode(src, [a1], "ts", "src/server/app.ts")
+src = "const doc = { seq, ui, title, ts }\\nbroadcastCanvas(canvas)"
+a1 = { line: 2, note: "Every connected tab gets the same document.", tone: "info" }`,
+  },
+  {
+    title: "Triaging a list of findings",
+    when: "You found N things and need to know which to act on. One Review beats N Choices — the verdicts come back as one object keyed by item id.",
+    ui: `root = Page("6 findings from the audit", [rv])
+rv = Review([f1, f2, f3], "findings", [], "Which should I fix?")
+f1 = { id: "leak", title: "Connection pool is never drained", detail: "src/db/pool.ts:88", tone: "danger" }
+f2 = { id: "n1", title: "N+1 query on the dashboard", detail: "src/api/dash.ts:41", tone: "warning" }
+f3 = { id: "naming", title: "loadCfg should be loadConfig", tone: "info" }`,
+  },
 ];
 
 function recipeSection(): string {
@@ -102,6 +127,28 @@ say the answer can be pasted from the browser (or typed straight into the chat).
 
 Use \`fork_canvas\` to explore an alternative without losing the original — both
 live as tabs. \`export_canvas\` writes a self-contained HTML file the human keeps.
+
+## Keeping a view alive, and waiting for an answer
+
+- \`patch_ui\` updates only the statements you name — same syntax, only the changed
+  lines. Use it to keep a long job's view moving (\`Spinner\`, \`Steps\`,
+  \`Progress\`, a \`Terminal\` filling up) instead of rendering once and going
+  quiet. It updates the current render in place rather than piling up history.
+- \`await_input\` blocks until the human submits a \`Form\`/\`Choice\`/\`Review\` and
+  returns their answer as data. Use it only when you truly cannot continue — an
+  approval before a destructive step, a decision that changes what you do next.
+  Render the question first, then wait; the browser tells the human you are
+  waiting and sends the answer straight back. It always times out, and a timeout
+  means ask in the chat, not wait again.
+
+## Two things you do not have to inline
+
+- **Data**: \`Table(src: "./bench.csv")\` — the server reads a .csv/.tsv/.json/.jsonl
+  file under the working directory and fills the table. Never transcribe rows you
+  already have on disk.
+- **Paths**: \`FileRef("src/app.ts", 88)\` renders a path the human can click to
+  open in their editor at that line. \`Diff\`, \`FileTree\` and \`StackTrace\` link
+  their paths the same way.
 
 ## Recipes
 

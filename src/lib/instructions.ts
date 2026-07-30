@@ -12,12 +12,14 @@
 /** When the canvas beats prose. The list is the whole point of the file. */
 const WHEN_TO_RENDER = [
   "explaining a code change — render the real patch as a `Diff`, and a `FileTree` of what you touched",
+  "explaining how parts connect — a `Graph`, not a paragraph of arrows",
   "walking through a plan or a process — `Steps`, plus a `Checklist` of what is left",
   "asking the human to choose — render a `Choice` alongside your question",
   "asking for more than one answer — a `Form` of fields; the values come back to you as data",
   "reporting numbers: benchmarks, timings, coverage, counts — `Table`, `Stat`, or a chart",
   "showing output the human should actually read — `Terminal`",
   "any long explanation with headings, lists and code — `Page` of `Markdown` and `Code`",
+  "triaging several findings at once — one `Review`, not one `Choice` each",
 ];
 
 export function serverInstructions(opts: { url: string }): string {
@@ -34,12 +36,14 @@ export function serverInstructions(opts: { url: string }): string {
     // answer becomes a browser tab the human has to go look at.
     "Do not render for a short factual answer, a yes/no, or a single command — a view " +
       "the human must switch windows to read costs them more than the sentence saved.",
+    "`patch_ui` updates only the statements you name, to keep a long job's view live; " +
+      "`await_input` blocks until the human answers a Form/Choice, for when you cannot " +
+      "continue without it.",
     "Call get_ui_guide before your first render_ui: it has the OpenUI Lang syntax and " +
-      "the full component list. After a render, the human can comment on parts of the " +
-      "view — or on a passage of text inside one — and answer any Form/Choice in the " +
-      "browser; lumen batches it all into one feedback message they paste back to you. " +
-      "It identifies each part by its statement id, and quotes any selected passage on " +
-      "a `selected:` line — address the comments and update the view with render_ui.",
+      "the full component list. After a render the human can comment on any part — or on " +
+      "a passage inside one — and answer any Form/Choice; lumen batches it into one " +
+      "feedback message they paste back, naming each part by its statement id and quoting " +
+      "any passage on a `selected:` line. Address it, then render again.",
   ];
 
   return parts.join("\n\n");

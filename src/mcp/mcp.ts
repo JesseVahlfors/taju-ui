@@ -15,10 +15,13 @@ import { buildStandaloneHtml } from "../server/export";
 import { serverInstructions } from "../lib/instructions";
 import { guide } from "../lib/library";
 import { check } from "../lib/validate";
+import { mergeProgram } from "../lib/patch";
 
 export async function runMcp(opts: { host?: string } = {}) {
   const port = Number(process.env.LUMEN_PORT ?? 4123);
-  const host = opts.host ?? process.env.LUMEN_HOST;
+  // No --host on the command line when a client spawns us; createServer falls
+  // back to LUMEN_HOST, which is what `lumen setup --host` writes into the entry.
+  const host = opts.host;
   let app: LumenServer;
   try {
     app = createServer({ port, host });
@@ -33,6 +36,7 @@ export async function runMcp(opts: { host?: string } = {}) {
     throw e;
   }
   logInfo(`web UI at ${app.url} — open it to watch renders live`);
+  for (const u of app.lan) logInfo(`also reachable at ${u}`);
   if (process.env.LUMEN_OPEN === "1") openBrowser(app.url);
 
   let opened = false;
@@ -84,6 +88,67 @@ export async function runMcp(opts: { host?: string } = {}) {
             },
           },
           required: ["ui"],
+        },
+      },
+      {
+        name: "patch_ui",
+        description:
+          "Update named statements of a canvas's current view without re-sending the whole " +
+          "program. `ui` is an OpenUI Lang fragment holding only the statements that " +
+          "changed — same syntax, same ids. Statements you name are replaced; ones you " +
+          "introduce are appended; everything else is left alone. Use it to keep a long " +
+          "job's view live (Spinner, Steps, Progress, a Terminal filling up) instead of " +
+          "rendering once and going quiet. A patch updates the current render in place " +
+          "rather than adding a history entry, so ticking a progress bar does not bury " +
+          "the renders before it. Requires an existing render on that canvas.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            ui: {
+              type: "string",
+              description:
+                'The statements to change, one per line, e.g.\nbar = Progress(70, "7/10 tests")\nnote = Text("2 failing")',
+            },
+            canvas: {
+              type: "string",
+              description: 'Which canvas to patch. Defaults to "main".',
+            },
+            title: {
+              type: "string",
+              description:
+                "Optional new label for the render (keeps the old one if omitted).",
+            },
+          },
+          required: ["ui"],
+        },
+      },
+      {
+        name: "await_input",
+        description:
+          "Block until the human submits a Form, Choice or Review on a canvas, and return " +
+          "their answer as data. Use it when you genuinely cannot continue without the " +
+          "answer — an approval gate before a destructive step, a decision that changes " +
+          "what you do next. Render the question first with render_ui, then call this. " +
+          "While you wait, the browser tells the human you are waiting and sends their " +
+          "answer straight back, so they do not have to copy anything. The wait is always " +
+          "bounded: on timeout it returns nothing and you should carry on (or ask again in " +
+          "the chat) rather than retrying blindly. Everything else — comments, and answers " +
+          "given when you are not waiting — still reaches you only via the feedback the " +
+          "human pastes.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            canvas: {
+              type: "string",
+              description: 'Which canvas to wait on. Defaults to "main".',
+            },
+            timeout_seconds: {
+              type: "number",
+              description:
+                "How long to wait before giving up. Default 300, maximum 1800. Keep it " +
+                "shorter than your client's own tool timeout.",
+            },
+          },
         },
       },
       {
@@ -305,6 +370,103 @@ export async function runMcp(opts: { host?: string } = {}) {
           content: [{ type: "text", text: `Error: ${(e as Error).message}` }],
         };
       }
+    }
+
+    if (name === "await_input") {
+      const canvasArg = (args as any)?.canvas ? String((args as any).canvas) : null;
+      const canvasId = canvasArg?.trim() || "main";
+      const asked = Number((args as any)?.timeout_seconds ?? 300);
+      const seconds = Math.min(1800, Math.max(5, Number.isFinite(asked) ? asked : 300));
+      if (!app.current(canvasId)) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Error: canvas "${canvasId}" has nothing on it. Render the question with render_ui first, then wait for the answer.`,
+            },
+          ],
+        };
+      }
+      const sub = await app.awaitInput(canvasId, seconds * 1000);
+      if (!sub) {
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `No answer after ${seconds}s on canvas "${canvasId}". The view is still up — ` +
+                "ask the human in the chat instead of waiting again, in case they never saw it.",
+            },
+          ],
+        };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              `The human answered on canvas "${canvasId}"` +
+              (sub.statementId ? ` (part \`${sub.statementId}\`)` : "") +
+              `: ${sub.summary}\n\ndata: ${JSON.stringify(sub.data)}`,
+          },
+        ],
+      };
+    }
+
+    if (name === "patch_ui") {
+      const ui = String((args as any)?.ui ?? "");
+      if (!ui.trim()) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Error: `ui` is empty." }],
+        };
+      }
+      const canvasArg = (args as any)?.canvas ? String((args as any).canvas) : null;
+      const canvasId = canvasArg?.trim() || "main";
+      const current = app.current(canvasId);
+      if (!current) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Error: canvas "${canvasId}" has nothing to patch. Call render_ui first.`,
+            },
+          ],
+        };
+      }
+      // A fragment only means something merged into the view it lands in, so
+      // validate the merged program — never the patch on its own.
+      const merged = mergeProgram(current.ui, ui);
+      const { fatal, warnings } = check(merged.ui);
+      if (fatal) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Error: ${fatal}\n\nNothing changed — the canvas kept its current view.`,
+            },
+          ],
+        };
+      }
+      const result = app.patch(ui, canvasId, (args as any)?.title ?? null)!;
+      const changed = [
+        result.replaced.length ? `replaced ${result.replaced.join(", ")}` : null,
+        result.added.length ? `added ${result.added.join(", ")}` : null,
+      ]
+        .filter(Boolean)
+        .join("; ");
+      let text = `Patched canvas "${result.canvasId}" (seq ${result.doc.seq}) — ${changed || "nothing matched"}.`;
+      if (!result.replaced.length && !result.added.length) {
+        text +=
+          "\n\nThe fragment defined no statements — each line must read `id = Component(...)`.";
+      }
+      if (warnings.length) {
+        text += `\n\nValidation warnings:\n- ${warnings.join("\n- ")}`;
+      }
+      return { content: [{ type: "text", text }] };
     }
 
     if (name === "render_ui") {

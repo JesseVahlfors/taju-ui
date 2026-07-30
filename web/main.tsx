@@ -12,6 +12,7 @@ import {
 } from "./annotate";
 import { DiffView } from "./DiffView";
 import { SubmitProvider, type SubmitFn } from "@lib/inputs";
+import { EditorProvider, type EditorConfig } from "@lib/editor";
 import { AutoTextarea } from "./AutoTextarea";
 import { isComposing } from "./ime";
 import { buildPrompt } from "./prompt";
@@ -39,8 +40,14 @@ function useTheme(): [string, () => void] {
 
 /* ------------------------------------------------------------ websocket */
 
+const NO_EDITOR: EditorConfig = { editor: "none", cwd: "" };
+
+const NO_AWAITING: string[] = [];
+
 function useLumenSocket() {
   const [canvases, setCanvases] = useState<Canvas[]>([]);
+  const [awaiting, setAwaiting] = useState<string[]>(NO_AWAITING);
+  const [workspace, setWorkspace] = useState<EditorConfig>(NO_EDITOR);
   const [connected, setConnected] = useState(false);
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -69,6 +76,10 @@ function useLumenSocket() {
         const msg = JSON.parse(ev.data);
         if (msg.type === "init") {
           setCanvases(msg.canvases ?? []);
+          setWorkspace(msg.workspace ?? NO_EDITOR);
+          setAwaiting(msg.awaiting ?? NO_AWAITING);
+        } else if (msg.type === "awaiting") {
+          setAwaiting(msg.canvases ?? NO_AWAITING);
         } else if (msg.type === "canvas") {
           upsert(msg.canvas);
         } else if (msg.type === "canvas-closed") {
@@ -85,7 +96,7 @@ function useLumenSocket() {
     };
   }, []);
 
-  return { canvases, connected };
+  return { canvases, connected, workspace, awaiting };
 }
 
 /* ------------------------------------------------------- local comments */
@@ -125,9 +136,14 @@ function useComments() {
     (id: string) => setComments((prev) => prev.filter((c) => c.id !== id)),
     [],
   );
+  const resolve = useCallback(
+    (id: string, resolved: boolean) =>
+      setComments((prev) => prev.map((c) => (c.id === id ? { ...c, resolved } : c))),
+    [],
+  );
   const clear = useCallback(() => setComments([]), []);
 
-  return { comments, record, remove, clear };
+  return { comments, record, remove, resolve, clear };
 }
 
 /* --------------------------------------------------------------- helpers */
@@ -396,8 +412,14 @@ function TabBar({
 
 function App() {
   const [theme, toggleTheme] = useTheme();
-  const { canvases, connected } = useLumenSocket();
-  const { comments, record, remove, clear: clearComments } = useComments();
+  const { canvases, connected, workspace, awaiting } = useLumenSocket();
+  const {
+    comments,
+    record,
+    remove,
+    resolve: resolveComment,
+    clear: clearComments,
+  } = useComments();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [viewingSeq, setViewingSeq] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -549,6 +571,7 @@ function App() {
     diffFor,
     add: addComment,
     remove,
+    resolve: resolveComment,
     labelFor,
   };
 
@@ -570,8 +593,23 @@ function App() {
   // Values a Form/Choice collected, recorded into the batch. Only the live
   // render can submit — a form in the history rail is a record, not an input.
   const isLatest = !!shown && shown.seq === activeCanvas?.current?.seq;
+  const isAwaited = awaiting.includes(canvasId ?? "main");
   const submitData = useCallback<SubmitFn>(
-    ({ data, summary, statementId }) => {
+    async ({ data, summary, statementId }) => {
+      // The batch is the default path and always happens; the POST only when
+      // the agent has explicitly parked itself on this canvas waiting for it.
+      if (isAwaited) {
+        try {
+          await post("/api/submit", {
+            canvas: canvasId ?? "main",
+            data,
+            summary,
+            statementId,
+          });
+        } catch {
+          /* the clipboard batch below still carries the answer */
+        }
+      }
       record({
         canvasId: canvasId ?? "main",
         statementId: statementId ?? null,
@@ -582,9 +620,13 @@ function App() {
         text: summary,
         data,
       });
-      showFlash("Recorded — copy the feedback when you're done");
+      showFlash(
+        isAwaited
+          ? "Sent to your agent — it was waiting for this"
+          : "Recorded — copy the feedback when you're done",
+      );
     },
-    [record, canvasId, labels, shownSeq, statements, showFlash],
+    [record, canvasId, labels, shownSeq, statements, showFlash, isAwaited],
   );
 
   const copyFeedback = async () => {
@@ -782,6 +824,16 @@ function App() {
                 close.
               </div>
             )}
+            {isAwaited && (
+              <div className="flex items-center gap-2 border-b border-emerald-300/50 bg-emerald-50 px-6 py-2 text-sm text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                </span>
+                Your agent is waiting for an answer on this canvas — submitting sends it
+                straight back, no copy needed.
+              </div>
+            )}
             {errors.length > 0 && shown && (
               <div className="border-b border-amber-300/50 bg-amber-50 px-6 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
                 {errors.length} rendering issue{errors.length > 1 ? "s" : ""}:{" "}
@@ -799,24 +851,26 @@ function App() {
                     afterSeq={shown.seq}
                   />
                 ) : shown ? (
-                  <SubmitProvider value={isLatest ? submitData : null}>
-                    <Renderer
-                      key={shown.seq}
-                      response={shown.ui}
-                      library={webLibrary}
-                      onError={(errs) =>
-                        setErrors(
-                          (errs ?? [])
-                            .filter(
-                              (e: any) =>
-                                e.code === "unknown-component" ||
-                                e.code === "missing-required",
-                            )
-                            .map((e: any) => e.message ?? String(e.code)),
-                        )
-                      }
-                    />
-                  </SubmitProvider>
+                  <EditorProvider value={workspace}>
+                    <SubmitProvider value={isLatest ? submitData : null}>
+                      <Renderer
+                        key={shown.seq}
+                        response={shown.ui}
+                        library={webLibrary}
+                        onError={(errs) =>
+                          setErrors(
+                            (errs ?? [])
+                              .filter(
+                                (e: any) =>
+                                  e.code === "unknown-component" ||
+                                  e.code === "missing-required",
+                              )
+                              .map((e: any) => e.message ?? String(e.code)),
+                          )
+                        }
+                      />
+                    </SubmitProvider>
+                  </EditorProvider>
                 ) : (
                   <EmptyState />
                 )}
@@ -825,7 +879,7 @@ function App() {
             {shown && (
               <FeedbackBar
                 notes={notes}
-                totalCount={comments.length}
+                totalCount={comments.filter((c) => !c.resolved).length}
                 onAddNote={addNote}
                 onRemove={remove}
                 onCopy={copyFeedback}

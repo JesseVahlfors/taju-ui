@@ -457,6 +457,402 @@ const Choice = defineComponent({
   },
 });
 
+/* ------------------------------------------------------------------ review */
+
+const REVIEW_ACTIONS = ["fix", "later", "skip"] as const;
+const ACTION_STYLE: Record<string, string> = {
+  fix: "bg-emerald-600 text-white hover:bg-emerald-500",
+  later: "bg-amber-500 text-white hover:bg-amber-400",
+  skip: "bg-slate-500 text-white hover:bg-slate-400",
+};
+
+/**
+ * A verdict per item, in one pass.
+ *
+ * `Choice` asks one question; twelve review findings asked with `Choice` is
+ * twelve rows of buttons and twelve separate answers to reassemble. Here the
+ * human triages the whole list and sends one map of id → decision.
+ */
+const Review = defineComponent({
+  name: "Review",
+  description:
+    "A triage list: every item gets its own verdict, and one button sends them all. `items` is an array of { id, title, detail?, tone? }; `actions` overrides the default fix/later/skip buttons. The answer reaches you as `data` under `name`, an object of item id → chosen action. Use it when you are asking about N things at once — N `Choice`s is the wrong shape.",
+  props: z.object({
+    items: z
+      .array(
+        z.object({
+          id: z.string().describe("Key this item's verdict arrives under"),
+          title: z.string().describe("What you found"),
+          detail: z.string().optional().describe("Second line: where, or why"),
+          tone: z.enum(["neutral", "info", "success", "warning", "danger"]).optional(),
+        }),
+      )
+      .describe("The items to triage"),
+    name: z
+      .string()
+      .optional()
+      .describe('Key the map of verdicts arrives under, default "review"'),
+    actions: z
+      .array(z.string())
+      .optional()
+      .describe('Verdict labels, default ["fix", "later", "skip"]'),
+    title: z.string().optional(),
+    submitLabel: z.string().optional().describe('Default "Send decisions"'),
+  }),
+  component: ({ props, statementId }: R & { statementId?: string }) => {
+    const submit = useContext(SubmitCtx);
+    const items: Array<{ id: string; title: string; detail?: string; tone?: string }> =
+      props.items ?? [];
+    const actions: string[] = props.actions?.length ? props.actions : [...REVIEW_ACTIONS];
+    const key = props.name || "review";
+    const [picked, setPicked] = useState<Record<string, string>>({});
+    const [done, setDone] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const decided = items.filter((it) => picked[it.id]).length;
+
+    const send = async () => {
+      if (done || busy || !submit) return;
+      setBusy(true);
+      try {
+        const counts = actions
+          .map((a) => `${Object.values(picked).filter((v) => v === a).length} ${a}`)
+          .join(", ");
+        await submit({
+          data: { [key]: picked },
+          summary: `Reviewed ${decided}/${items.length} — ${counts}`,
+          statementId,
+        });
+        setDone(true);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    return (
+      <div
+        data-lumen-input
+        className="flex flex-col gap-3 rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-slate-900"
+      >
+        {props.title && (
+          <h3 className="font-semibold text-slate-900 dark:text-slate-100">
+            {props.title}
+          </h3>
+        )}
+        <ul className="divide-y divide-black/5 dark:divide-white/5">
+          {items.map((it) => (
+            <li
+              key={it.id}
+              className="flex flex-wrap items-center justify-between gap-3 py-2"
+            >
+              <div className="min-w-48 flex-1">
+                <p className="text-sm text-slate-800 dark:text-slate-100">
+                  {TONE_DOT[it.tone ?? "neutral"]} {it.title}
+                </p>
+                {it.detail && (
+                  <p className="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400">
+                    {it.detail}
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 gap-1.5">
+                {actions.map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    disabled={done}
+                    onClick={() => setPicked((p) => ({ ...p, [it.id]: a }))}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed ${
+                      picked[it.id] === a
+                        ? (ACTION_STYLE[a] ?? "bg-indigo-600 text-white")
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                    }`}
+                  >
+                    {a}
+                  </button>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={send}
+            disabled={done || busy || !submit || !decided}
+            className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {done ? "✓ Recorded" : (props.submitLabel ?? "Send decisions")}
+          </button>
+          <span className="text-sm text-slate-500 dark:text-slate-400">
+            {done
+              ? "Recorded — copy the feedback for your agent when you're done."
+              : `${decided}/${items.length} decided`}
+          </span>
+        </div>
+      </div>
+    );
+  },
+});
+
+const TONE_DOT: Record<string, string> = {
+  neutral: "•",
+  info: "🔵",
+  success: "🟢",
+  warning: "🟡",
+  danger: "🔴",
+};
+
+/* -------------------------------------------------------------------- rank */
+
+/**
+ * Priority is an ordering, and prose is a terrible way to collect one — "put
+ * the cache fix above the docs, but under the leak" is three sentences and a
+ * guess. Dragging four rows takes a second and arrives as an array.
+ */
+const Rank = defineComponent({
+  name: "Rank",
+  description:
+    "An ordered list the human drags (or nudges with ▲▼) into the order they want, inside a Form. `items` is an array of strings in your proposed order; the human's final order is submitted under `name` as an array. Use it for prioritisation — an ordering is data you cannot reliably get from prose.",
+  props: z.object({
+    name: z.string().describe("Key the ordered array is submitted under"),
+    items: z.array(z.string()).describe("The items, in your proposed order"),
+    label: z.string().optional(),
+  }),
+  component: ({ props }: R) => {
+    const initial: string[] = props.items ?? [];
+    const [order, set, done] = useField<string[]>(props.name, initial);
+    const [dragging, setDragging] = useState<number | null>(null);
+    const list = Array.isArray(order) ? order : initial;
+
+    const move = (from: number, to: number) => {
+      if (done || to < 0 || to >= list.length || from === to) return;
+      const next = [...list];
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item!);
+      set(next);
+    };
+
+    return (
+      <Field>
+        {props.label && <span className={labelCls}>{props.label}</span>}
+        <ol className="flex flex-col gap-1.5">
+          {list.map((item, i) => (
+            // Dragging is a pointer convenience on the row itself; it cannot be
+            // moved onto a control without making the row a widget that nests
+            // the ▲▼ buttons inside it. Those buttons are the keyboard-reachable
+            // equivalent and do exactly the same reorder.
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- keyboard path is the ▲▼ buttons
+            <li
+              key={item}
+              draggable={!done}
+              onDragStart={() => setDragging(i)}
+              onDragEnd={() => setDragging(null)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragging !== null) move(dragging, i);
+                setDragging(null);
+              }}
+              className={`flex items-center gap-2 rounded-lg border border-black/10 bg-white px-3 py-2 dark:border-white/10 dark:bg-slate-800 ${
+                done ? "opacity-60" : "cursor-grab active:cursor-grabbing"
+              } ${dragging === i ? "opacity-40" : ""}`}
+            >
+              <span className="w-5 shrink-0 text-xs tabular-nums text-slate-400">
+                {i + 1}
+              </span>
+              <span aria-hidden className="shrink-0 text-slate-400">
+                ⠿
+              </span>
+              <span className="flex-1 text-sm text-slate-800 dark:text-slate-100">
+                {item}
+              </span>
+              {/* Dragging is not available to every human, or every pointer. */}
+              <span className="flex shrink-0 gap-0.5">
+                <button
+                  type="button"
+                  aria-label={`Move ${item} up`}
+                  disabled={done || i === 0}
+                  onClick={() => move(i, i - 1)}
+                  className="rounded px-1.5 text-slate-500 hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10"
+                >
+                  ▲
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${item} down`}
+                  disabled={done || i === list.length - 1}
+                  onClick={() => move(i, i + 1)}
+                  className="rounded px-1.5 text-slate-500 hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10"
+                >
+                  ▼
+                </button>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </Field>
+    );
+  },
+});
+
+/* ------------------------------------------------------- multi-select, files */
+
+function useToggleList(name: string, initial: string[]) {
+  const [value, set, done] = useField<string[]>(name, initial);
+  const list = Array.isArray(value) ? value : initial;
+  const toggle = (option: string) =>
+    set(list.includes(option) ? list.filter((v) => v !== option) : [...list, option]);
+  return { list, toggle, set, done };
+}
+
+const MultiSelect = defineComponent({
+  name: "MultiSelect",
+  description:
+    "Pick any number of options inside a Form — submitted under `name` as an array of the chosen strings. Set `allowCustom` to let the human add their own. Use it instead of a column of Checkboxes when the options are one list of the same kind of thing.",
+  props: z.object({
+    name: z.string().describe("Key the array is submitted under"),
+    options: z.array(z.string()).describe("The options"),
+    label: z.string().optional(),
+    values: z.array(z.string()).optional().describe("Initially selected options"),
+    allowCustom: z
+      .boolean()
+      .optional()
+      .describe("Let the human type options that are not in the list"),
+  }),
+  component: ({ props }: R) => {
+    const options: string[] = props.options ?? [];
+    const { list, toggle, set, done } = useToggleList(props.name, props.values ?? []);
+    const [custom, setCustom] = useState("");
+    // Custom entries live alongside the offered ones, in the order they arrived.
+    const all = [...options, ...list.filter((v) => !options.includes(v))];
+
+    const add = () => {
+      const v = custom.trim();
+      if (!v || list.includes(v)) return setCustom("");
+      set([...list, v]);
+      setCustom("");
+    };
+
+    return (
+      <Field>
+        {props.label && <span className={labelCls}>{props.label}</span>}
+        <div className="flex flex-wrap gap-1.5">
+          {all.map((o) => (
+            <button
+              key={o}
+              type="button"
+              disabled={done}
+              onClick={() => toggle(o)}
+              className={`rounded-full px-3 py-1 text-sm transition-colors disabled:cursor-not-allowed ${
+                list.includes(o)
+                  ? "bg-indigo-600 text-white"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              }`}
+            >
+              {list.includes(o) ? `✓ ${o}` : o}
+            </button>
+          ))}
+        </div>
+        {props.allowCustom && !done && (
+          <div className="mt-2 flex gap-2">
+            <input
+              type="text"
+              value={custom}
+              placeholder="Add another…"
+              onChange={(e) => setCustom(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  add();
+                }
+              }}
+              className={fieldCls}
+            />
+            <button
+              type="button"
+              onClick={add}
+              className="shrink-0 rounded-lg bg-slate-100 px-3 text-sm text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+            >
+              Add
+            </button>
+          </div>
+        )}
+      </Field>
+    );
+  },
+});
+
+const FilePicker = defineComponent({
+  name: "FilePicker",
+  description:
+    "Choose files from a list you supply, inside a Form — a filter box, monospace paths, and a checkbox each. Submitted under `name` as an array of paths (or a single path when `multiple` is false). Use it instead of asking the human to type paths: a typo becomes your error.",
+  props: z.object({
+    name: z.string().describe("Key the choice is submitted under"),
+    paths: z.array(z.string()).describe("The paths to choose from"),
+    label: z.string().optional(),
+    values: z.array(z.string()).optional().describe("Initially selected paths"),
+    multiple: z.boolean().optional().describe("Allow several, default true"),
+  }),
+  component: ({ props }: R) => {
+    const paths: string[] = props.paths ?? [];
+    const multiple = props.multiple !== false;
+    const [value, set, done] = useField<string[] | string>(
+      props.name,
+      multiple ? (props.values ?? []) : (props.values?.[0] ?? ""),
+    );
+    const [filter, setFilter] = useState("");
+    const chosen = Array.isArray(value) ? value : value ? [value] : [];
+    const shown = filter
+      ? paths.filter((p) => p.toLowerCase().includes(filter.toLowerCase()))
+      : paths;
+
+    const pick = (p: string) => {
+      if (done) return;
+      if (!multiple) return set(p);
+      set(chosen.includes(p) ? chosen.filter((v) => v !== p) : [...chosen, p]);
+    };
+
+    return (
+      <Field>
+        {props.label && <span className={labelCls}>{props.label}</span>}
+        {paths.length > 8 && (
+          <input
+            type="text"
+            value={filter}
+            placeholder="Filter paths…"
+            disabled={done}
+            onChange={(e) => setFilter(e.target.value)}
+            className={`${fieldCls} mb-2`}
+          />
+        )}
+        <div className="max-h-64 overflow-y-auto rounded-lg border border-black/10 dark:border-white/10">
+          {shown.map((p) => (
+            <label
+              key={p}
+              className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 font-mono text-xs text-slate-700 hover:bg-black/[0.03] dark:text-slate-200 dark:hover:bg-white/[0.04]"
+            >
+              <input
+                type={multiple ? "checkbox" : "radio"}
+                name={props.name}
+                checked={chosen.includes(p)}
+                disabled={done}
+                onChange={() => pick(p)}
+                className="h-4 w-4 shrink-0 border-black/20 text-indigo-600 focus:ring-indigo-400 dark:border-white/20"
+              />
+              <span className="truncate">{p}</span>
+            </label>
+          ))}
+          {!shown.length && (
+            <p className="px-3 py-2 text-xs text-slate-400">
+              {paths.length ? "no path matches the filter" : "no paths were offered"}
+            </p>
+          )}
+        </div>
+      </Field>
+    );
+  },
+});
+
 export const INPUT_COMPONENTS = [
   Form,
   TextInput,
@@ -465,7 +861,11 @@ export const INPUT_COMPONENTS = [
   Checkbox,
   RadioGroup,
   Slider,
+  MultiSelect,
+  FilePicker,
+  Rank,
   Choice,
+  Review,
 ];
 
 export const INPUT_COMPONENT_NAMES = INPUT_COMPONENTS.map((c) => c.name);

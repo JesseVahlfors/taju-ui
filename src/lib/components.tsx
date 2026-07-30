@@ -7,7 +7,9 @@ import { AreaChart, BarChart, Donut, Gauge, Heatmap, LineChart, Sparkline } from
 import { INPUT_COMPONENTS, INPUT_COMPONENT_NAMES } from "./inputs";
 import { CODING_COMPONENTS, CODING_COMPONENT_NAMES } from "./coding";
 import { STATUS_COMPONENTS, STATUS_COMPONENT_NAMES } from "./status";
+import { GRAPH_COMPONENTS, GRAPH_COMPONENT_NAMES } from "./graph";
 import { highlight } from "./highlight";
+import { useRemoteData } from "./data";
 
 // Every component renderer receives { props, renderNode, statementId }.
 // `props` are the named props mapped from OpenUI Lang positional args, and
@@ -409,6 +411,20 @@ export function compareCells(a: Cell, b: Cell): number {
   return ta.localeCompare(tb);
 }
 
+/**
+ * Keep the rows that mention `query` in any cell.
+ *
+ * Sorting answers "which is biggest"; a table whose length the agent could not
+ * predict — dependencies, log lines, test results — is usually a question of
+ * "where is the one I care about", and that is filtering. Spans the whole table
+ * rather than the visible page, for the same reason sorting does.
+ */
+export function filterRows(rows: Cell[][], query: string): Cell[][] {
+  const q = query.trim().toLowerCase();
+  if (!q) return rows;
+  return rows.filter((row) => row.some((c) => cellText(c).toLowerCase().includes(q)));
+}
+
 export type Page = {
   /** The rows to render for this page. */
   rows: Cell[][];
@@ -449,32 +465,54 @@ export function paginate(rows: Cell[][], page: number, pageSize?: number): Page 
 const Table = defineComponent({
   name: "Table",
   description:
-    "A data table. `columns` is an array of header strings; `rows` is an array of row arrays. A cell is a string, a number, or { text, tone } to render a coloured pill (neutral|info|success|warning|danger). `align` sets per-column alignment; `sortable` lets the human click a header to sort; `pageSize` pages long tables instead of rendering hundreds of rows at once.",
+    "A data table. `src` reads the rows from a local file instead — a .csv/.tsv/.json/.jsonl path inside the working directory — so you never have to transcribe data you already have on disk (`columns` then defaults to the file's own headers). Otherwise `columns` is an array of header strings and `rows` is an array of row arrays. A cell is a string, a number, or { text, tone } to render a coloured pill (neutral|info|success|warning|danger). `align` sets per-column alignment; `sortable` lets the human click a header to sort; `filterable` adds a search box that keeps rows matching in any cell; `pageSize` pages long tables instead of rendering hundreds of rows at once.",
   props: z.object({
-    columns: z.array(z.string()).describe("Header cells"),
-    rows: z.array(z.array(tableCell)).describe("Row cells"),
+    columns: z.array(z.string()).optional().describe("Header cells; omit when using `src`"),
+    rows: z
+      .array(z.array(tableCell))
+      .optional()
+      .describe("Row cells; omit when using `src`"),
+    src: z
+      .string()
+      .optional()
+      .describe(
+        "Path to a .csv/.tsv/.json/.jsonl file under the working directory; the server reads it and fills the table",
+      ),
     align: z
       .array(z.enum(["left", "center", "right"]))
       .optional()
       .describe("Per-column alignment; use right for numbers"),
     sortable: z.boolean().optional(),
+    filterable: z
+      .boolean()
+      .optional()
+      .describe("Adds a search box; use it when the row count is not predictable"),
     pageSize: z
       .number()
       .optional()
       .describe("Rows per page; omit to show every row at once"),
   }),
   component: ({ props }: R) => {
-    const columns: string[] = props.columns ?? [];
-    const rows: Cell[][] = props.rows ?? NO_ROWS;
+    const remote = useRemoteData(props.src);
+    const loaded = remote.status === "ready" ? remote.data : null;
+    // Reaching `src` positionally means writing `Table([], [], "bench.csv")`, so
+    // an empty `columns` has to mean "take the file's own headers" — otherwise
+    // the common call renders a table with no header row at all.
+    const columns: string[] = props.columns?.length
+      ? props.columns
+      : (loaded?.columns ?? []);
+    const rows: Cell[][] = (loaded?.rows as Cell[][]) ?? props.rows ?? NO_ROWS;
     const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
     const [page, setPage] = useState(1);
+    const [query, setQuery] = useState("");
 
+    const filtered = React.useMemo(() => filterRows(rows, query), [rows, query]);
     const sorted = React.useMemo(() => {
-      if (!sort) return rows;
-      return [...rows].sort(
+      if (!sort) return filtered;
+      return [...filtered].sort(
         (a, b) => compareCells(a[sort.col] ?? "", b[sort.col] ?? "") * sort.dir,
       );
-    }, [rows, sort]);
+    }, [filtered, sort]);
 
     const view = paginate(sorted, page, props.pageSize);
     const paged = view.pages > 1;
@@ -492,8 +530,52 @@ const Table = defineComponent({
       setPage(1);
     };
 
+    if (remote.status === "error") {
+      return (
+        <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300">
+          Could not read <span className="font-mono">{props.src}</span> — {remote.error}
+        </div>
+      );
+    }
+    if (remote.status === "loading") {
+      return (
+        <div className="rounded-xl border border-black/10 p-4 text-sm text-slate-500 dark:border-white/10 dark:text-slate-400">
+          Reading <span className="font-mono">{props.src}</span>…
+        </div>
+      );
+    }
+
     return (
       <div className="overflow-x-auto rounded-xl border border-black/10 dark:border-white/10">
+        {loaded?.truncated && (
+          <p className="border-b border-amber-300/40 bg-amber-50 px-4 py-1.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+            Showing the first {rows.length} rows of {props.src} — the file is longer.
+          </p>
+        )}
+        {props.filterable && (
+          <div
+            data-lumen-input
+            className="flex items-center gap-3 border-b border-black/5 px-3 py-2 dark:border-white/10"
+          >
+            <input
+              type="search"
+              value={query}
+              placeholder="Filter rows…"
+              onChange={(e) => {
+                setQuery(e.target.value);
+                // The old page number indexes into a set of rows that no
+                // longer exists.
+                setPage(1);
+              }}
+              className="w-full rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
+            />
+            {query && (
+              <span className="shrink-0 text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                {filtered.length} / {rows.length}
+              </span>
+            )}
+          </div>
+        )}
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 dark:bg-slate-800/60">
             <tr>
@@ -553,6 +635,16 @@ const Table = defineComponent({
                 ))}
               </tr>
             ))}
+            {!view.rows.length && (
+              <tr>
+                <td
+                  colSpan={Math.max(1, columns.length)}
+                  className="px-4 py-6 text-center text-sm text-slate-400"
+                >
+                  {query ? `No row matches “${query}”.` : "No rows."}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
         {paged && (
@@ -612,6 +704,129 @@ function PageButton({
     </button>
   );
 }
+
+/**
+ * The decision layout: options across the top, the criteria you judged them on
+ * down the side, and the one you recommend marked as such.
+ *
+ * A `Table` can hold the same cells, but it says nothing about which column
+ * wins — so the agent ends up repeating the verdict in prose underneath, and
+ * the human reads the prose instead of the comparison. Pair it with a `Choice`
+ * to let the human settle it on the spot.
+ */
+const Compare = defineComponent({
+  name: "Compare",
+  description:
+    "Options side by side, judged on the same criteria, with your recommendation marked. `options` is an array of { label, note? }; `rows` is an array of { label, values } where `values` lines up with `options` and a value is a string or { text, tone }. Set `recommended` to an option's label to highlight that column. Use it for a design decision or a library choice — then render a `Choice` under it so the human can settle it.",
+  props: z.object({
+    options: z
+      .array(
+        z.object({
+          label: z.string().describe("Column header — the option's name"),
+          note: z.string().optional().describe("One-line gloss under the name"),
+        }),
+      )
+      .describe("What is being compared"),
+    rows: z
+      .array(
+        z.object({
+          label: z.string().describe("The criterion, e.g. 'Migration cost'"),
+          values: z
+            .array(z.any())
+            .describe("One per option, in the same order; string or { text, tone }"),
+        }),
+      )
+      .describe("The criteria, one row each"),
+    recommended: z
+      .string()
+      .optional()
+      .describe("Label of the option you recommend; its column is highlighted"),
+    title: z.string().optional(),
+  }),
+  component: ({ props }: R) => {
+    const options: Array<{ label: string; note?: string }> = props.options ?? [];
+    const rows: Array<{ label: string; values: Cell[] }> = props.rows ?? [];
+    const pick = options.findIndex((o) => o.label === props.recommended);
+
+    return (
+      <div className="flex flex-col gap-2">
+        {props.title && (
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            {props.title}
+          </h3>
+        )}
+        <div className="overflow-x-auto rounded-xl border border-black/10 dark:border-white/10">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-black/10 dark:border-white/10">
+                <th className="p-3 text-left font-medium text-slate-400" />
+                {options.map((o, i) => (
+                  <th
+                    key={i}
+                    className={`p-3 text-left align-top ${
+                      i === pick ? "bg-emerald-50 dark:bg-emerald-500/10" : ""
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                      {o.label}
+                      {i === pick && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                          ✓ recommended
+                        </span>
+                      )}
+                    </span>
+                    {o.note && (
+                      <span className="mt-0.5 block text-xs font-normal text-slate-500 dark:text-slate-400">
+                        {o.note}
+                      </span>
+                    )}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-black/5 dark:divide-white/5">
+              {rows.map((r, ri) => (
+                <tr key={ri}>
+                  <th className="p-3 text-left align-top text-sm font-medium text-slate-500 dark:text-slate-400">
+                    {r.label}
+                  </th>
+                  {options.map((_, ci) => {
+                    const cell = (r.values ?? [])[ci];
+                    return (
+                      <td
+                        key={ci}
+                        className={`p-3 align-top text-slate-700 dark:text-slate-200 ${
+                          ci === pick ? "bg-emerald-50 dark:bg-emerald-500/10" : ""
+                        }`}
+                      >
+                        {cell != null && typeof cell === "object" ? (
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+                              BADGE_TONES[cell.tone ?? "neutral"]
+                            }`}
+                          >
+                            {cell.text}
+                          </span>
+                        ) : (
+                          (cell ?? "—")
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {props.recommended && pick < 0 && (
+          <p className="text-xs text-rose-600 dark:text-rose-400">
+            `recommended` names “{props.recommended}”, which is not one of the options.
+          </p>
+        )}
+      </div>
+    );
+  },
+});
 
 const KeyValue = defineComponent({
   name: "KeyValue",
@@ -1135,6 +1350,231 @@ const Audio = defineComponent({
   ),
 });
 
+const Video = defineComponent({
+  name: "Video",
+  description:
+    "A video player, for a screen recording or a repro of the bug. `src` is a URL or a data: URI (e.g. `data:video/mp4;base64,…`). Optional `poster` still, `label` above and `caption` below.",
+  props: z.object({
+    src: z.string().describe("Video URL or data: URI (mp4/webm)"),
+    label: z.string().optional().describe("Title shown above the player"),
+    caption: z.string().optional().describe("Small caption shown below the player"),
+    poster: z.string().optional().describe("Image shown before playback starts"),
+  }),
+  component: ({ props }: R) => (
+    <figure className="rounded-xl border border-black/10 p-3 dark:border-white/10">
+      {props.label && (
+        <figcaption className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          {props.label}
+        </figcaption>
+      )}
+      <video
+        controls
+        src={props.src}
+        poster={props.poster}
+        className="w-full rounded-lg bg-black"
+      >
+        <track kind="captions" />
+      </video>
+      {props.caption && (
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{props.caption}</p>
+      )}
+    </figure>
+  ),
+});
+
+/* ---------------------------------------------------------------- json tree */
+
+/**
+ * `KeyValue` is flat, and an API response, a config or a resolved dependency
+ * tree is not. Printing it as JSON in a `Code` block makes the human scroll
+ * past the 40 keys they do not care about; here every branch folds.
+ */
+function JsonNode({
+  name,
+  value,
+  depth,
+  open,
+}: {
+  name: string | null;
+  value: unknown;
+  depth: number;
+  open: number;
+}) {
+  const [expanded, setExpanded] = useState(depth < open);
+  const isArray = Array.isArray(value);
+  const isObject = !isArray && value !== null && typeof value === "object";
+
+  if (!isArray && !isObject) {
+    const cls =
+      typeof value === "string"
+        ? "text-emerald-700 dark:text-emerald-300"
+        : typeof value === "number"
+          ? "text-sky-700 dark:text-sky-300"
+          : typeof value === "boolean"
+            ? "text-violet-700 dark:text-violet-300"
+            : "text-slate-400";
+    return (
+      <div className="flex gap-2 py-0.5" style={{ paddingLeft: depth * 14 }}>
+        {name !== null && (
+          <span className="text-slate-500 dark:text-slate-400">{name}:</span>
+        )}
+        <span className={cls}>
+          {typeof value === "string" ? `"${value}"` : String(value)}
+        </span>
+      </div>
+    );
+  }
+
+  const entries: Array<[string, unknown]> = isArray
+    ? (value as unknown[]).map((v, i) => [String(i), v])
+    : Object.entries(value as Record<string, unknown>);
+  const brackets = isArray ? "[]" : "{}";
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setExpanded((e) => !e)}
+        className="flex w-full gap-2 rounded py-0.5 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+        style={{ paddingLeft: depth * 14 }}
+      >
+        <span className="w-3 shrink-0 text-slate-400">{expanded ? "▾" : "▸"}</span>
+        {name !== null && (
+          <span className="text-slate-500 dark:text-slate-400">{name}:</span>
+        )}
+        <span className="text-slate-400">
+          {brackets[0]}
+          {expanded ? "" : ` ${entries.length} `}
+          {expanded ? "" : brackets[1]}
+        </span>
+      </button>
+      {expanded && (
+        <>
+          {entries.map(([k, v]) => (
+            <JsonNode key={k} name={k} value={v} depth={depth + 1} open={open} />
+          ))}
+          <div className="text-slate-400" style={{ paddingLeft: depth * 14 + 20 }}>
+            {brackets[1]}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+const JsonTree = defineComponent({
+  name: "JsonTree",
+  description:
+    "Nested data as a foldable tree — an API response, a config file, a resolved dependency graph. `data` is any JSON value. Prefer this over dumping JSON into `Code`: the human can collapse the parts they do not care about. `expandDepth` controls how much is open on arrival (default 2).",
+  props: z.object({
+    data: z.any().describe("Any JSON value: object, array, string, number…"),
+    title: z.string().optional(),
+    expandDepth: z.number().optional().describe("Levels expanded on arrival, default 2"),
+  }),
+  component: ({ props }: R) => (
+    <div className="flex flex-col gap-2">
+      {props.title && (
+        <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+          {props.title}
+        </h3>
+      )}
+      <div className="overflow-x-auto rounded-xl border border-black/10 bg-slate-50 p-3 font-mono text-xs dark:border-white/10 dark:bg-slate-900/60">
+        <JsonNode
+          name={null}
+          value={props.data}
+          depth={0}
+          open={Number.isFinite(props.expandDepth) ? Number(props.expandDepth) : 2}
+        />
+      </div>
+    </div>
+  ),
+});
+
+/* -------------------------------------------------------------------- board */
+
+const Board = defineComponent({
+  name: "Board",
+  description:
+    "A kanban board: `columns` is an array of { title, cards } where a card is { title, note?, tone? }. Use it to show work split into states — backlog / in progress / done, or per-owner lanes. For a linear plan use `Steps` instead.",
+  props: z.object({
+    columns: z
+      .array(
+        z.object({
+          title: z.string().describe("Column heading, e.g. 'In progress'"),
+          cards: z
+            .array(
+              z.object({
+                title: z.string(),
+                note: z.string().optional().describe("Second line on the card"),
+                tone: z
+                  .enum(["neutral", "info", "success", "warning", "danger"])
+                  .optional(),
+              }),
+            )
+            .describe("Cards in this column, in order"),
+        }),
+      )
+      .describe("The columns, left to right"),
+    title: z.string().optional(),
+  }),
+  component: ({ props }: R) => {
+    const columns: Array<{
+      title: string;
+      cards?: Array<{ title: string; note?: string; tone?: string }>;
+    }> = props.columns ?? [];
+    return (
+      <div className="flex flex-col gap-2">
+        {props.title && (
+          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            {props.title}
+          </h3>
+        )}
+        <div className="grid grid-cols-1 gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
+          {columns.map((col, i) => (
+            <div
+              key={i}
+              className="flex flex-col gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-900/60"
+            >
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  {col.title}
+                </h4>
+                <span className="text-xs text-slate-400">{(col.cards ?? []).length}</span>
+              </div>
+              {(col.cards ?? []).map((card, j) => (
+                <div
+                  key={j}
+                  className={`rounded-lg border-l-4 bg-white p-2.5 shadow-sm dark:bg-slate-800 ${
+                    CARD_TONES[card.tone ?? "neutral"]
+                  }`}
+                >
+                  <p className="text-sm text-slate-800 dark:text-slate-100">{card.title}</p>
+                  {card.note && (
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      {card.note}
+                    </p>
+                  )}
+                </div>
+              ))}
+              {!(col.cards ?? []).length && (
+                <p className="px-1 py-2 text-xs text-slate-400">empty</p>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  },
+});
+
+const CARD_TONES: Record<string, string> = {
+  neutral: "border-l-slate-300 dark:border-l-slate-600",
+  info: "border-l-sky-400",
+  success: "border-l-emerald-400",
+  warning: "border-l-amber-400",
+  danger: "border-l-rose-400",
+};
+
 /* --------------------------------------------------------------- library */
 
 export const COMPONENTS = [
@@ -1152,6 +1592,7 @@ export const COMPONENTS = [
   Divider,
   Stat,
   Table,
+  Compare,
   KeyValue,
   ListC,
   Timeline,
@@ -1172,6 +1613,10 @@ export const COMPONENTS = [
   Image,
   Avatar,
   Audio,
+  Video,
+  JsonTree,
+  Board,
+  ...GRAPH_COMPONENTS,
   ...CODING_COMPONENTS,
   ...STATUS_COMPONENTS,
   ...INPUT_COMPONENTS,
@@ -1185,7 +1630,17 @@ export const COMPONENT_GROUPS = [
   { name: "Text", components: ["Heading", "Text", "Markdown", "Code", "Badge"] },
   {
     name: "Data",
-    components: ["Stat", "Table", "KeyValue", "List", "Timeline", "Progress"],
+    components: [
+      "Stat",
+      "Table",
+      "Compare",
+      "KeyValue",
+      "JsonTree",
+      "List",
+      "Timeline",
+      "Board",
+      "Progress",
+    ],
   },
   { name: "Feedback", components: ["Alert", "Callout"] },
   { name: "Interactive", components: ["Button", "Link", "Tabs", "Accordion"] },
@@ -1201,7 +1656,8 @@ export const COMPONENT_GROUPS = [
       "Heatmap",
     ],
   },
-  { name: "Media", components: ["Image", "Avatar", "Audio"] },
+  { name: "Media", components: ["Image", "Avatar", "Audio", "Video"] },
+  { name: "Diagram", components: GRAPH_COMPONENT_NAMES },
   { name: "Code & change", components: CODING_COMPONENT_NAMES },
   { name: "Status", components: STATUS_COMPONENT_NAMES },
   { name: "Input (sends data back to you)", components: INPUT_COMPONENT_NAMES },

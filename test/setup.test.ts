@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   mcpEntry,
+  mergeTomlServer,
   mergeEnabledServers,
   mergeMcpServers,
   readJson,
@@ -61,6 +62,14 @@ describe("mergeMcpServers", () => {
   test("the entry uses an absolute path so it works from any directory", () => {
     expect(entry.args[0]).toBe("/abs/lumen.ts");
     expect(entry.env.LUMEN_PORT).toBe("4123");
+  });
+
+  // A client-spawned server has no command line, so a non-default bind host can
+  // only reach it through the entry's env.
+  test("a bind host travels in the entry; the default entry stays loopback", () => {
+    expect(mcpEntry("/abs/lumen.ts", 4123, "0.0.0.0").env.LUMEN_HOST).toBe("0.0.0.0");
+    expect(entry.env.LUMEN_HOST).toBeUndefined();
+    expect(mcpEntry("/abs/lumen.ts", 4123, "").env.LUMEN_HOST).toBeUndefined();
   });
 });
 
@@ -185,5 +194,119 @@ describe("runSetup", () => {
     writeFileSync(join(cwd, ".mcp.json"), "{ broken");
     expect(() => runSetup({ scope: "project", port: 4123, cwd })).toThrow(/not valid JSON/);
     expect(existsSync(join(cwd, ".claude", "settings.local.json"))).toBe(false);
+  });
+});
+
+describe("other MCP clients", () => {
+  test("cursor gets the same entry, in its own file", () => {
+    const dir = tmp();
+    const { written, client } = runSetup({
+      scope: "project",
+      client: "cursor",
+      port: 4123,
+      cwd: dir,
+      home: dir,
+    });
+    expect(client).toBe("cursor");
+    expect(written).toEqual([join(dir, ".cursor", "mcp.json")]);
+    const cfg = readJson(written[0]!)!;
+    expect(cfg.mcpServers.lumen.args[1]).toBe("mcp");
+  });
+
+  // The skill and the pre-approval are Claude Code features; writing them for
+  // another client would litter the project with files nothing reads.
+  test("only Claude Code gets a skill and a pre-approved server", () => {
+    const dir = tmp();
+    const claude = runSetup({ scope: "project", port: 4123, cwd: dir, home: dir });
+    expect(claude.written.some((p) => p.endsWith("SKILL.md"))).toBe(true);
+    expect(claude.written.some((p) => p.endsWith("settings.local.json"))).toBe(true);
+
+    const zed = runSetup({
+      scope: "project",
+      client: "zed",
+      port: 4123,
+      cwd: tmp(),
+      home: dir,
+    });
+    expect(zed.written).toHaveLength(1);
+  });
+
+  test("zed and vscode get the shapes they actually read", () => {
+    const dir = tmp();
+    const zed = runSetup({
+      scope: "project",
+      client: "zed",
+      port: 4123,
+      cwd: dir,
+      home: dir,
+    });
+    expect(readJson(zed.written[0]!)!.context_servers.lumen.command).toBe("bun");
+
+    const code = runSetup({
+      scope: "project",
+      client: "vscode",
+      port: 4123,
+      cwd: dir,
+      home: dir,
+    });
+    expect(readJson(code.written[0]!)!.servers.lumen.type).toBe("stdio");
+  });
+
+  // Writing a config into a scope the client never reads looks like success and
+  // does nothing.
+  test("a scope the client does not have is an error, not a silent write", () => {
+    const dir = tmp();
+    expect(() =>
+      runSetup({ scope: "project", client: "codex", port: 4123, cwd: dir, home: dir }),
+    ).toThrow(/no project-scoped/);
+    expect(() =>
+      runSetup({ scope: "user", client: "vscode", port: 4123, cwd: dir, home: dir }),
+    ).toThrow(/no user-scoped/);
+  });
+
+  test("an unknown client is refused", () => {
+    expect(() =>
+      runSetup({
+        scope: "user",
+        client: "emacs" as any,
+        port: 4123,
+        cwd: tmp(),
+        home: tmp(),
+      }),
+    ).toThrow(/unknown client/);
+  });
+});
+
+describe("mergeTomlServer", () => {
+  const entry = mcpEntry("/abs/lumen.ts", 4123, "0.0.0.0");
+
+  test("writes a table a fresh file can hold", () => {
+    const out = mergeTomlServer(null, "lumen", entry);
+    expect(out).toContain("[mcp_servers.lumen]");
+    expect(out).toContain('command = "bun"');
+    expect(out).toContain('args = ["/abs/lumen.ts", "mcp"]');
+    expect(out).toContain('LUMEN_HOST = "0.0.0.0"');
+  });
+
+  // The file holds the human's own settings; only lumen's own table may move.
+  test("leaves everything outside lumen's table alone", () => {
+    const before = ['model = "o3"', "", "[mcp_servers.other]", 'command = "x"', ""].join(
+      "\n",
+    );
+    const out = mergeTomlServer(before, "lumen", entry);
+    expect(out).toContain('model = "o3"');
+    expect(out).toContain("[mcp_servers.other]");
+    expect(out).toContain("[mcp_servers.lumen]");
+  });
+
+  test("replaces an existing lumen table instead of adding a second", () => {
+    const before = ["[mcp_servers.lumen]", 'command = "old"', "", "[other]", "k = 1"].join(
+      "\n",
+    );
+    const out = mergeTomlServer(before, "lumen", entry);
+    expect(out.match(/\[mcp_servers\.lumen\]/g)).toHaveLength(1);
+    expect(out).not.toContain('command = "old"');
+    expect(out).toContain("[other]");
+    expect(out).toContain("k = 1");
   });
 });

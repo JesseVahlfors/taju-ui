@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createServer, DEFAULT_CANVAS, type LumenServer } from "../src/server/app";
+import {
+  createServer,
+  DEFAULT_CANVAS,
+  isWildcardHost,
+  lanUrls,
+  publicUrlFor,
+  type LumenServer,
+} from "../src/server/app";
 
 let app: LumenServer;
 
@@ -111,5 +118,59 @@ describe("/api/render validation", () => {
     const { data } = await post('root = Page("t", [s])\ns = Stat("MRR", "$1M")');
     expect(data.ok).toBe(true);
     expect(data.warnings).toEqual([]);
+  });
+});
+
+describe("bind host", () => {
+  test("0.0.0.0 and :: are wildcards; a name or an address is not", () => {
+    expect(isWildcardHost("0.0.0.0")).toBe(true);
+    expect(isWildcardHost("::")).toBe(true);
+    expect(isWildcardHost("localhost")).toBe(false);
+    expect(isWildcardHost("192.168.1.10")).toBe(false);
+  });
+
+  test("a wildcard bind is published as localhost — 0.0.0.0 is not a destination", () => {
+    expect(publicUrlFor("0.0.0.0", 4123)).toBe("http://localhost:4123");
+    expect(publicUrlFor("::", 4123)).toBe("http://localhost:4123");
+  });
+
+  test("an explicit host is published as itself, IPv6 in brackets", () => {
+    expect(publicUrlFor("localhost", 4123)).toBe("http://localhost:4123");
+    expect(publicUrlFor("192.168.1.10", 80)).toBe("http://192.168.1.10:80");
+    expect(publicUrlFor("::1", 4123)).toBe("http://[::1]:4123");
+  });
+
+  test("LAN addresses are offered only for a wildcard bind", () => {
+    expect(lanUrls("localhost", 4123)).toEqual([]);
+    for (const u of lanUrls("0.0.0.0", 4123)) {
+      expect(u).toMatch(/^http:\/\/[\d.]+:4123$/);
+      expect(u).not.toContain("127.0.0.1");
+    }
+  });
+
+  test("a server bound to every interface serves, and reports a reachable url", async () => {
+    const wide = createServer({ port: 0, host: "0.0.0.0", statePath: null });
+    try {
+      expect(wide.url).toBe(`http://localhost:${wide.port}`);
+      expect(wide.lan).toEqual(lanUrls("0.0.0.0", wide.port));
+      const res = await fetch(`${wide.url}/api/state`);
+      expect(res.status).toBe(200);
+    } finally {
+      wide.stop();
+    }
+  });
+
+  test("LUMEN_HOST binds when no host is passed — the MCP-spawned path", async () => {
+    const prev = process.env.LUMEN_HOST;
+    process.env.LUMEN_HOST = "0.0.0.0";
+    const fromEnv = createServer({ port: 0, statePath: null });
+    try {
+      expect(fromEnv.lan).toEqual(lanUrls("0.0.0.0", fromEnv.port));
+      expect((await fetch(`${fromEnv.url}/api/state`)).status).toBe(200);
+    } finally {
+      fromEnv.stop();
+      if (prev === undefined) delete process.env.LUMEN_HOST;
+      else process.env.LUMEN_HOST = prev;
+    }
   });
 });

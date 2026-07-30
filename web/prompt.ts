@@ -13,8 +13,11 @@ function oneLine(quote: string, max = 300): string {
  * to locate every remark; submissions carry their exact field values.
  */
 export function buildPrompt(comments: Comment[]): string {
-  if (!comments.length) return "";
-  const ordered = [...comments].sort((a, b) => a.ts - b.ts);
+  // A resolved comment has already been acted on: re-sending it makes the agent
+  // redo work it has done, and report the fix a second time.
+  const pending = comments.filter((c) => !c.resolved);
+  if (!pending.length) return "";
+  const ordered = [...pending].sort((a, b) => a.ts - b.ts);
   const canvases = [...new Set(ordered.map((c) => c.canvasId))];
   const multi = canvases.length > 1;
 

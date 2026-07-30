@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { toSeries } from "../src/lib/charts";
-import { compareCells, paginate } from "../src/lib/components";
+import { compareCells, filterRows, paginate } from "../src/lib/components";
 
 describe("toSeries", () => {
   test("wraps a single data array as one unnamed series", () => {
@@ -83,5 +83,33 @@ describe("paginate", () => {
     expect(paginate(rows, 1, 0).rows).toHaveLength(7);
     expect(paginate(rows, 1, -3).rows).toHaveLength(7);
     expect(paginate([], 1, 5)).toMatchObject({ from: 0, to: 0, total: 0, pages: 1 });
+  });
+});
+
+describe("filterRows", () => {
+  const rows = [
+    ["react", "18.3.1", { text: "ok", tone: "success" }],
+    ["react-dom", "18.3.1", { text: "ok", tone: "success" }],
+    ["zod", "3.23.8", { text: "outdated", tone: "warning" }],
+  ] as any[][];
+
+  test("an empty query keeps every row, by identity", () => {
+    expect(filterRows(rows, "")).toBe(rows);
+    expect(filterRows(rows, "   ")).toBe(rows);
+  });
+
+  test("keeps rows matching in any column, case-insensitively", () => {
+    expect(filterRows(rows, "REACT")).toHaveLength(2);
+    expect(filterRows(rows, "3.23")).toHaveLength(1);
+  });
+
+  // A pill is { text, tone }; matching its object form would find nothing.
+  test("matches the text of a badge cell, not its shape", () => {
+    expect(filterRows(rows, "outdated")).toHaveLength(1);
+    expect(filterRows(rows, "warning")).toHaveLength(0);
+  });
+
+  test("no match is an empty table, not the unfiltered one", () => {
+    expect(filterRows(rows, "svelte")).toEqual([]);
   });
 });

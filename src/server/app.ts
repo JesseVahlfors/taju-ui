@@ -1,3 +1,4 @@
+import { networkInterfaces } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Server } from "bun";
 import { guide } from "../lib/library";
@@ -5,11 +6,26 @@ import { check } from "../lib/validate";
 import { createSaver, load, resolveStatePath } from "./persist";
 import { buildStandaloneHtml, exportFilename, type ExportFormat } from "./export";
 import { guard } from "./guard";
+import { resolveEditor, type EditorId } from "../lib/editor";
+import { mergeProgram } from "../lib/patch";
+import { DataError, readData } from "./data";
 
 export type RenderDoc = {
   seq: number;
   ui: string;
   title: string | null;
+  ts: number;
+};
+
+/**
+ * What the human sent back from a Form, Choice or Review, when the agent asked
+ * to wait for it.
+ */
+export type Submission = {
+  canvasId: string;
+  data: Record<string, unknown>;
+  summary: string;
+  statementId?: string;
   ts: number;
 };
 
@@ -28,11 +44,50 @@ export const DIST_DIR = fileURLToPath(new URL("../../dist", import.meta.url));
 const HISTORY_CAP = 50;
 export const DEFAULT_CANVAS = "main";
 
+/** Bind addresses that mean "every interface" rather than one you can connect to. */
+const WILDCARD_HOSTS = new Set(["0.0.0.0", "::", ""]);
+
+export function isWildcardHost(host: string): boolean {
+  return WILDCARD_HOSTS.has(host);
+}
+
+/**
+ * The URL to hand out. `0.0.0.0` is a bind address, not a destination — pasting
+ * `http://0.0.0.0:4123` into a browser is undefined at best and fails outright
+ * on macOS and Windows. A wildcard bind is always reachable on loopback too, so
+ * that is the address we name; `lanUrls` covers the other machines.
+ */
+export function publicUrlFor(host: string, port: number): string {
+  const name = isWildcardHost(host) ? "localhost" : host.includes(":") ? `[${host}]` : host;
+  return `http://${name}:${port}`;
+}
+
+/**
+ * The addresses a wildcard bind is reachable at from other devices — the point
+ * of binding `0.0.0.0` in the first place (a phone, another laptop, the host of
+ * a VM or dev container). Empty for a loopback bind.
+ */
+export function lanUrls(host: string, port: number): string[] {
+  if (!isWildcardHost(host)) return [];
+  const urls: string[] = [];
+  for (const addrs of Object.values(networkInterfaces())) {
+    for (const a of addrs ?? []) {
+      // `family` is "IPv4" on current Node/Bun, 4 on older ones.
+      const v4 = a.family === "IPv4" || (a.family as unknown as number) === 4;
+      if (v4 && !a.internal) urls.push(`http://${a.address}:${port}`);
+    }
+  }
+  return urls;
+}
+
 // All logs go to stderr so stdout stays clean for the MCP stdio transport.
 export const logInfo = (...a: unknown[]) => console.error("[lumen]", ...a);
 
 export interface LumenServer {
+  /** A URL that connects from this machine — never the wildcard bind address. */
   url: string;
+  /** Extra URLs other devices can use, when bound to every interface. */
+  lan: string[];
   port: number;
   /** Render a UI onto a canvas (default: "main"), creating it if needed. */
   render(
@@ -43,6 +98,25 @@ export interface LumenServer {
     doc: RenderDoc;
     canvasId: string;
   };
+  /**
+   * Update named statements of a canvas's current view in place. Returns null
+   * when the canvas has nothing to patch.
+   */
+  patch(
+    ui: string,
+    canvasId?: string | null,
+    title?: string | null,
+  ): { doc: RenderDoc; canvasId: string; replaced: string[]; added: string[] } | null;
+  /**
+   * Wait for the human to submit a Form/Choice on a canvas. Resolves null on
+   * timeout. While a wait is live the browser posts submissions to the server
+   * instead of only batching them for the clipboard, and says so on screen.
+   */
+  awaitInput(canvasId: string | null, timeoutMs: number): Promise<Submission | null>;
+  /** Hand a submission to whoever is waiting. False when nobody was. */
+  submit(sub: Omit<Submission, "ts">): boolean;
+  /** Canvas ids with a live wait. */
+  awaiting(): string[];
   /** Fork a canvas into a new one seeded from its current view. */
   fork(from: string, to?: string | null, title?: string | null): Canvas;
   /** All canvases, in tab order (creation order). */
@@ -57,9 +131,17 @@ export interface LumenServer {
 }
 
 export function createServer(
-  opts: { port?: number; host?: string; statePath?: string | null } = {},
+  opts: {
+    port?: number;
+    host?: string;
+    statePath?: string | null;
+    /** Root for `Table(src:)` reads; defaults to where lumen was started. */
+    cwd?: string;
+  } = {},
 ): LumenServer {
-  const host = opts.host ?? "localhost";
+  // `LUMEN_HOST` is how the MCP-spawned server gets one: the agent's client
+  // starts lumen from a config file, where there is no command line to pass.
+  const host = opts.host ?? process.env.LUMEN_HOST ?? "localhost";
   // Canvases in insertion order — this is the browser's tab order.
   const canvases = new Map<string, Canvas>();
   let seq = 0;
@@ -86,6 +168,13 @@ export function createServer(
     process.once("SIGTERM", onExit);
   }
 
+  // What the browser needs to know about the machine lumen runs on: where the
+  // workspace is, and which editor to hand a clicked path to.
+  const workspace: { editor: EditorId; cwd: string } = {
+    editor: resolveEditor(process.env),
+    cwd: opts.cwd ?? process.cwd(),
+  };
+
   const distIndex = Bun.file(`${DIST_DIR}/index.html`);
 
   const server: Server<undefined> = Bun.serve({
@@ -108,7 +197,19 @@ export function createServer(
 
       // --- REST API ----------------------------------------------------------
       if (path === "/api/state") {
-        return json({ canvases: listCanvases() });
+        return json({ canvases: listCanvases(), workspace });
+      }
+      // The browser asks for the rows behind a `Table(src: "./bench.csv")`, so
+      // the numbers never have to travel through the agent's context.
+      if (path === "/api/data") {
+        const requested = url.searchParams.get("path") ?? "";
+        try {
+          const data = readData(workspace.cwd, requested);
+          return json({ ok: true, ...data });
+        } catch (e) {
+          const known = e instanceof DataError;
+          return json({ ok: false, error: (e as Error).message }, known ? 400 : 500);
+        }
       }
       if (path === "/api/prompt") {
         return new Response(guide(), {
@@ -138,6 +239,57 @@ export function createServer(
           url: publicUrl(),
           warnings,
         });
+      }
+      if (path === "/api/patch" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as {
+          ui?: string;
+          title?: string | null;
+          canvas?: string | null;
+        };
+        if (!body.ui || typeof body.ui !== "string") {
+          return json({ ok: false, error: "Missing 'ui' string" }, 400);
+        }
+        const id = (body.canvas ?? "").trim() || DEFAULT_CANVAS;
+        const before = canvases.get(id)?.current;
+        if (!before) {
+          return json(
+            { ok: false, error: `Canvas "${id}" has nothing to patch — render first.` },
+            409,
+          );
+        }
+        // Validate the *merged* program: a patch is only well-formed in the
+        // context it lands in, and a broken merge would blank a live view.
+        const merged = mergeProgram(before.ui, body.ui);
+        const { fatal, warnings } = check(merged.ui);
+        if (fatal) return json({ ok: false, error: fatal, warnings }, 422);
+
+        const result = patch(body.ui, id, body.title ?? null)!;
+        return json({
+          ok: true,
+          seq: result.doc.seq,
+          canvas: result.canvasId,
+          replaced: result.replaced,
+          added: result.added,
+          url: publicUrl(),
+          warnings,
+        });
+      }
+      // Only reached while the agent is waiting: without a wait the browser
+      // keeps the answer local and it leaves via the clipboard, as before.
+      if (path === "/api/submit" && req.method === "POST") {
+        const body = (await req.json().catch(() => ({}))) as {
+          canvas?: string | null;
+          data?: Record<string, unknown>;
+          summary?: string;
+          statementId?: string;
+        };
+        const delivered = submit({
+          canvasId: body.canvas ?? DEFAULT_CANVAS,
+          data: body.data ?? {},
+          summary: String(body.summary ?? ""),
+          statementId: body.statementId,
+        });
+        return json({ ok: true, delivered });
       }
       if (path === "/api/fork" && req.method === "POST") {
         const body = (await req.json().catch(() => ({}))) as {
@@ -218,7 +370,14 @@ export function createServer(
     websocket: {
       open(ws) {
         ws.subscribe("doc");
-        ws.send(JSON.stringify({ type: "init", canvases: listCanvases() }));
+        ws.send(
+          JSON.stringify({
+            type: "init",
+            canvases: listCanvases(),
+            workspace,
+            awaiting: awaitingIds(),
+          }),
+        );
       },
       message() {
         /* clients don't send anything meaningful yet */
@@ -229,8 +388,11 @@ export function createServer(
     },
   });
 
+  // With `port: 0` the OS picks; `server.port` is the one actually bound.
+  const boundPort = server.port ?? opts.port ?? 4123;
+
   function publicUrl(): string {
-    return `http://${host}:${server.port}`;
+    return publicUrlFor(host, boundPort);
   }
 
   function listCanvases(): Canvas[] {
@@ -275,6 +437,89 @@ export function createServer(
     broadcastCanvas(canvas);
     saver.schedule();
     return { doc, canvasId: id };
+  }
+
+  /**
+   * A patch is an update *of* the current render, not a new one, so it takes
+   * the same history slot rather than pushing a new entry — twenty progress
+   * ticks must not bury the twenty renders before them. `seq` still advances,
+   * which is what makes the browser re-render.
+   */
+  function patch(
+    ui: string,
+    canvasId: string | null,
+    title: string | null,
+  ): { doc: RenderDoc; canvasId: string; replaced: string[]; added: string[] } | null {
+    const id = (canvasId ?? "").trim() || DEFAULT_CANVAS;
+    const canvas = canvases.get(id);
+    if (!canvas?.current) return null;
+    const merged = mergeProgram(canvas.current.ui, ui);
+    seq += 1;
+    const doc: RenderDoc = {
+      seq,
+      ui: merged.ui,
+      title: title ?? canvas.current.title,
+      ts: Date.now(),
+    };
+    canvas.current = doc;
+    // Same slot: the history entry this patch updates is the one it came from.
+    if (canvas.history.length) canvas.history[0] = doc;
+    else canvas.history.unshift(doc);
+    broadcastCanvas(canvas);
+    saver.schedule();
+    return { doc, canvasId: id, replaced: merged.replaced, added: merged.added };
+  }
+
+  /* ------------------------------------------------------------- waiting */
+
+  type Waiter = {
+    resolve: (s: Submission | null) => void;
+    timer: ReturnType<typeof setTimeout>;
+  };
+  const waiters = new Map<string, Waiter[]>();
+
+  const awaitingIds = () => [...waiters.keys()].filter((id) => waiters.get(id)?.length);
+
+  /**
+   * The human has to know an agent is blocked on them — a form nobody says is
+   * urgent gets answered whenever, and "the agent is stuck" looks like a bug.
+   */
+  function broadcastAwaiting(): void {
+    server.publish("doc", JSON.stringify({ type: "awaiting", canvases: awaitingIds() }));
+  }
+
+  function awaitInput(
+    canvasId: string | null,
+    timeoutMs: number,
+  ): Promise<Submission | null> {
+    const id = (canvasId ?? "").trim() || DEFAULT_CANVAS;
+    return new Promise<Submission | null>((resolve) => {
+      const waiter: Waiter = {
+        resolve,
+        // A wait is always bounded: an agent parked forever on a question the
+        // human never saw is worse than one that gives up and says so.
+        timer: setTimeout(() => {
+          const list = waiters.get(id) ?? [];
+          const at = list.indexOf(waiter);
+          if (at >= 0) list.splice(at, 1);
+          broadcastAwaiting();
+          resolve(null);
+        }, timeoutMs),
+      };
+      waiters.set(id, [...(waiters.get(id) ?? []), waiter]);
+      broadcastAwaiting();
+    });
+  }
+
+  function submit(sub: Omit<Submission, "ts">): boolean {
+    const id = (sub.canvasId ?? "").trim() || DEFAULT_CANVAS;
+    const list = waiters.get(id) ?? [];
+    const waiter = list.shift();
+    if (!waiter) return false;
+    clearTimeout(waiter.timer);
+    broadcastAwaiting();
+    waiter.resolve({ ...sub, canvasId: id, ts: Date.now() });
+    return true;
   }
 
   function fork(from: string, to: string | null, title: string | null): Canvas {
@@ -335,14 +580,26 @@ export function createServer(
 
   return {
     url: publicUrl(),
-    port: server.port ?? opts.port ?? 4123,
+    lan: lanUrls(host, boundPort),
+    port: boundPort,
     render,
+    patch,
+    awaitInput,
+    submit,
+    awaiting: awaitingIds,
     fork,
     listCanvases,
     closeCanvas,
     clear,
     current,
     stop: () => {
+      // A pending wait would keep the process alive past stop().
+      for (const list of waiters.values()) {
+        for (const w of list.splice(0)) {
+          clearTimeout(w.timer);
+          w.resolve(null);
+        }
+      }
       saver.flush();
       server.stop(true);
     },
