@@ -1,6 +1,6 @@
 {
   "name": "@shinyaigeek/lumen",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A local web canvas that lets a coding agent describe rich UI (OpenUI Lang) and see it rendered live on localhost. Ships an MCP server + CLI.",
   "keywords": [
     "bun",
