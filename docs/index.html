@@ -242,17 +242,20 @@ Part <span class="c">`pick`</span> (canvas "deploy", render #3):
   <div class="wrap">
     <h2>Quick start</h2>
     <p class="sub">Requires <a href="https://bun.sh">Bun</a> ≥ 1.1. Nothing else.</p>
-    <pre><span class="m"># get it running</span>
-git clone https://github.com/Shinyaigeek/lumen.git &amp;&amp; cd lumen
-bun install &amp;&amp; bun run build
+    <pre><span class="m"># get it</span>
+bun add -g @shinyaigeek/lumen
 
 <span class="m"># wire it into Claude Code — it will spawn lumen for you</span>
-bun src/cli/lumen.ts setup          <span class="m"># --user for every project</span>
+lumen setup                         <span class="m"># --user for every project</span>
 
 <span class="m"># or drive it by hand</span>
-bun run serve
+lumen serve
 echo 'root = Page("Hello", [s])
-s = Stat("Revenue", "$1.2M", "+12%", "up")' | bun src/cli/lumen.ts render -</pre>
+s = Stat("Revenue", "$1.2M", "+12%", "up")' | lumen render -</pre>
+    <p class="sub">
+      Or from a clone: <code>git clone https://github.com/Shinyaigeek/lumen.git &amp;&amp; cd lumen &amp;&amp; bun install &amp;&amp; bun run build</code>,
+      then <code>bun src/cli/lumen.ts</code> wherever the commands above say <code>lumen</code>.
+    </p>
   </div>
 </section>
 

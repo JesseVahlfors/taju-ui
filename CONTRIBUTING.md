@@ -97,6 +97,30 @@ in the body if it isn't obvious.
 Keep a pull request to one idea. If you're planning something large, open an
 issue first so we can agree on the shape before you spend the evening on it.
 
+## Releasing
+
+For maintainers. lumen ships to npm as
+[`@shinyaigeek/lumen`](https://www.npmjs.com/package/@shinyaigeek/lumen), and the
+tag is the trigger:
+
+```bash
+# 1. bump the version and move the Unreleased notes into a new section
+#    (package.json + CHANGELOG.md, in one commit)
+# 2. tag it — the tag must match package.json, and the workflow checks
+git tag v0.2.0 && git push origin main --tags
+```
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) then re-runs
+lint, typecheck and tests, publishes with `--provenance` (so the tarball is
+verifiably built from that tag by that workflow), and opens the GitHub Release.
+The `prepack` script builds `./dist` into the tarball — the server and the
+exporter both read it at runtime, so a package without it installs but cannot
+serve. Publishing needs an `NPM_TOKEN` repository secret (an npm **Automation**
+token).
+
+Versions are never re-published: npm refuses a version that has existed, even
+after an unpublish. Cut a new patch instead.
+
 ## License
 
 By contributing you agree that your contributions are licensed under the

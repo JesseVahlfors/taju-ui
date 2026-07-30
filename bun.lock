@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "lumen",
+      "name": "@shinyaigeek/lumen",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.12.0",
         "@openuidev/lang-core": "^0.2.7",

@@ -2,6 +2,10 @@
 
 **A live canvas that lets a coding agent describe rich UI — and see it rendered in your browser.**
 
+[![npm](https://img.shields.io/npm/v/@shinyaigeek/lumen?color=6366f1)](https://www.npmjs.com/package/@shinyaigeek/lumen)
+[![CI](https://github.com/Shinyaigeek/lumen/actions/workflows/ci.yml/badge.svg)](https://github.com/Shinyaigeek/lumen/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 [**📖 Documentation site**](https://shinyaigeek.github.io/lumen/) — the use cases, the feedback loop, and diff mode, in pictures.
 
 ![The lumen canvas rendering a weekly ops dashboard an agent described in OpenUI Lang](docs/assets/hero-light.png)
@@ -28,28 +32,41 @@ markdown, callouts, and more.
 
 ## Quick start
 
-Requires [Bun](https://bun.sh) ≥ 1.1.
+Requires [Bun](https://bun.sh) ≥ 1.1 — lumen runs on Bun, not Node.
 
 ```bash
-bun install
-bun run build        # bundles the web UI into ./dist
+bun add -g @shinyaigeek/lumen
+lumen setup          # this project;  --user for every project
 ```
+
+That's it: `setup` registers lumen with Claude Code, which spawns the server for
+you the next time you start it. Ask your agent for anything with structure and it
+renders at http://localhost:4123.
+
+Prefer not to install? `bunx @shinyaigeek/lumen serve` runs it once. For `setup`,
+install globally instead — it records the path of the CLI it ran from, and a
+`bunx` path is a cache entry, not a home.
 
 ### Use it from the CLI
 
 ```bash
-bun run serve                        # starts http://localhost:4123 and opens your browser
+lumen serve                          # starts http://localhost:4123 and opens your browser
 echo 'root = Page("Hello", [s])
-s = Stat("Revenue", "$1.2M", "+12%", "up")' | bun src/cli/lumen.ts render -
+s = Stat("Revenue", "$1.2M", "+12%", "up")' | lumen render -
 ```
 
 The browser updates instantly. See `lumen prompt` for the full language + component guide.
 
-### Use it from Claude Code (MCP)
+### From a clone instead
 
 ```bash
-bun src/cli/lumen.ts setup          # this project;  --user for every project
+git clone https://github.com/Shinyaigeek/lumen.git && cd lumen
+bun install
+bun run build                        # bundles the web UI into ./dist
+bun src/cli/lumen.ts setup           # substitute for `lumen` in any command below
 ```
+
+### What `setup` does
 
 `setup` registers lumen as an MCP server, so Claude Code **spawns it for you** —
 you never run `lumen serve` yourself. It merges into an existing config (backing
@@ -81,8 +98,11 @@ To register it by hand instead, add to `~/.claude.json` (or a project
 }
 ```
 
-Registered by hand you get the tools and the instructions, but not the skill —
-copy it in with `lumen setup` when you want one.
+Point `args[0]` at the CLI file you actually have — the one in your clone, or the
+one a global install put behind the `lumen` command
+(`readlink -f "$(bun pm bin -g)/lumen"`). Registered by hand you get the tools
+and the instructions, but not the skill — copy it in with `lumen setup` when you
+want one.
 
 Then just work as usual, or ask for a view explicitly (*"show me X with lumen"*).
 Either way the agent will:

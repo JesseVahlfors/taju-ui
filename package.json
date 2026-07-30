@@ -1,7 +1,6 @@
 {
-  "name": "lumen",
+  "name": "@shinyaigeek/lumen",
   "version": "0.1.0",
-  "private": true,
   "description": "A local web canvas that lets a coding agent describe rich UI (OpenUI Lang) and see it rendered live on localhost. Ships an MCP server + CLI.",
   "keywords": [
     "bun",
@@ -25,7 +24,16 @@
   "bin": {
     "lumen": "src/cli/lumen.ts"
   },
+  "files": [
+    "src",
+    "dist",
+    "tsconfig.json"
+  ],
   "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "vite build",
     "dev": "vite",
@@ -35,7 +43,8 @@
     "check": "tsc --noEmit",
     "lint": "oxlint --deny-warnings && oxfmt --check",
     "format": "oxfmt && oxlint --fix",
-    "test": "bun test"
+    "test": "bun test",
+    "prepack": "bun run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
