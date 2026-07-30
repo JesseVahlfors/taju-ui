@@ -2,7 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createRoot } from "react-dom/client";
 import { Renderer } from "@openuidev/react-lang";
 import { webLibrary } from "./webLibrary";
-import { AnnotateProvider, CommentPopover, type AnnotateCtx } from "./annotate";
+import {
+  AnnotateProvider,
+  CommentPopover,
+  QuoteHighlights,
+  SelectionBubble,
+  type AnnotateCtx,
+  type Target,
+} from "./annotate";
 import { DiffView } from "./DiffView";
 import { SubmitProvider, type SubmitFn } from "@lib/inputs";
 import { AutoTextarea } from "./AutoTextarea";
@@ -399,7 +406,7 @@ function App() {
   // shown render vs. its predecessor. Off by default: reading a view and
   // reviewing what changed are different jobs, so each gets its own UI.
   const [diffView, setDiffView] = useState(false);
-  const [active, setActive] = useState<{ sid: string; el: HTMLElement } | null>(null);
+  const [active, setActive] = useState<Target | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
 
   // Keep a valid active canvas as tabs come and go.
@@ -501,9 +508,14 @@ function App() {
 
   const toggle = useCallback(
     (sid: string, el: HTMLElement) =>
-      setActive((prev) => (prev?.sid === sid ? null : { sid, el })),
+      // A second click on the same part closes it — but a click on the part
+      // behind an open passage comment steps back out to the whole part.
+      setActive((prev) =>
+        prev?.sid === sid && !prev.quote ? null : { sid, el, quote: null, range: null },
+      ),
     [],
   );
+  const openQuote = useCallback((t: Target) => setActive(t), []);
   const close = useCallback(() => setActive(null), []);
   const commentsFor = useCallback(
     (sid: string) =>
@@ -513,13 +525,14 @@ function App() {
   const diffFor = useCallback((sid: string) => diffMap[sid] ?? null, [diffMap]);
   const labelFor = useCallback((sid: string) => labels[sid] ?? sid, [labels]);
   const addComment = useCallback(
-    (sid: string, text: string) =>
+    (sid: string, text: string, quote: string | null) =>
       record({
         canvasId: canvasId ?? "main",
         statementId: sid,
         label: labels[sid] ?? sid,
         seq: shownSeq,
         source: statements[sid] ?? null,
+        quote,
         text,
         data: null,
       }),
@@ -530,6 +543,7 @@ function App() {
     mode,
     active,
     toggle,
+    openQuote,
     close,
     commentsFor,
     diffFor,
@@ -564,6 +578,7 @@ function App() {
         label: statementId ? (labels[statementId] ?? statementId) : null,
         seq: shownSeq,
         source: statementId ? (statements[statementId] ?? null) : null,
+        quote: null,
         text: summary,
         data,
       });
@@ -615,6 +630,7 @@ function App() {
       label: null,
       seq: shownSeq,
       source: null,
+      quote: null,
       text,
       data: null,
     });
@@ -675,7 +691,7 @@ function App() {
             <button
               type="button"
               onClick={() => setMode((m) => !m)}
-              title="Toggle comment mode — then click any part of the view to comment"
+              title="Toggle comment mode — then click any part of the view, or select text inside it, to comment"
               className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                 mode
                   ? "bg-indigo-600 text-white"
@@ -762,7 +778,8 @@ function App() {
             {mode && shown && !(diffView && prevDoc) && (
               <div className="border-b border-indigo-200/60 bg-indigo-50/70 px-6 py-1.5 text-xs text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
                 Comment mode — hover a part and click the 💬, or click the part itself.
-                Press <kbd>Esc</kbd> to close.
+                Select any text to comment on just that passage. Press <kbd>Esc</kbd> to
+                close.
               </div>
             )}
             {errors.length > 0 && shown && (
@@ -819,6 +836,11 @@ function App() {
         </div>
 
         <CommentPopover />
+        <SelectionBubble />
+        <QuoteHighlights
+          comments={canvasComments}
+          renderKey={`${canvasId}:${shownSeq}:${diffView ? "diff" : "view"}`}
+        />
       </AnnotateProvider>
 
       {/* flash toast */}

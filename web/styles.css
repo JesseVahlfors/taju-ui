@@ -14,6 +14,26 @@ body,
   height: 100%;
 }
 
+/* Commented passages, painted with the Custom Highlight API — no wrapper
+   elements, so a comment on text leaves the rendered view untouched. The amber
+   matches the ring around a commented part; indigo marks the passage whose
+   comment popover is open, matching that ring. */
+::highlight(lumen-quote) {
+  background-color: rgb(251 191 36 / 0.35);
+}
+
+::highlight(lumen-quote-active) {
+  background-color: rgb(129 140 248 / 0.4);
+}
+
+.dark ::highlight(lumen-quote) {
+  background-color: rgb(251 191 36 / 0.28);
+}
+
+.dark ::highlight(lumen-quote-active) {
+  background-color: rgb(129 140 248 / 0.45);
+}
+
 body {
   margin: 0;
   font-family:

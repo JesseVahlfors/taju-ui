@@ -36,9 +36,10 @@ export function serverInstructions(opts: { url: string }): string {
       "the human must switch windows to read costs them more than the sentence saved.",
     "Call get_ui_guide before your first render_ui: it has the OpenUI Lang syntax and " +
       "the full component list. After a render, the human can comment on parts of the " +
-      "view and answer any Form/Choice in the browser; lumen batches it all into one " +
-      "feedback message they paste back to you. It identifies each part by its " +
-      "statement id — address the comments and update the view with render_ui.",
+      "view — or on a passage of text inside one — and answer any Form/Choice in the " +
+      "browser; lumen batches it all into one feedback message they paste back to you. " +
+      "It identifies each part by its statement id, and quotes any selected passage on " +
+      "a `selected:` line — address the comments and update the view with render_ui.",
   ];
 
   return parts.join("\n\n");

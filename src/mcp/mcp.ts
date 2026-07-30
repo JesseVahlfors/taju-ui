@@ -60,9 +60,9 @@ export async function runMcp(opts: { host?: string } = {}) {
           'Renders go to the "main" canvas unless you pass a `canvas` name — use ' +
           "multiple canvases (browser tabs) to keep alternatives side by side, e.g. when " +
           "branching from a comment. In the browser the user can comment on any part of " +
-          "the view and fill in any Form/Choice you rendered; lumen collects it all and " +
-          "the user pastes it to you as a single feedback message that names each part " +
-          "by its statement id.",
+          "the view — or on a passage of text inside one, quoted back to you — and fill " +
+          "in any Form/Choice you rendered; lumen collects it all and the user pastes it " +
+          "to you as a single feedback message that names each part by its statement id.",
         inputSchema: {
           type: "object",
           properties: {

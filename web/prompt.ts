@@ -1,5 +1,11 @@
 import type { Comment } from "./types";
 
+/** Keep a quoted passage to one readable line in the prompt. */
+function oneLine(quote: string, max = 300): string {
+  const flat = quote.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
 /**
  * Turn the recorded comments into the prompt the human pastes into their coding
  * agent — the whole feedback path, difit-style. The agent knows the OpenUI Lang
@@ -30,6 +36,10 @@ export function buildPrompt(comments: Comment[]): string {
     } else {
       lines.push(`Overall${suffix}:`);
     }
+    // A quote narrows the target from the whole part to the passage the human
+    // had selected — the rendered text, not the source, so it may be prose the
+    // part's source only produces indirectly.
+    if (c.quote) lines.push(`  selected: “${oneLine(c.quote)}”`);
     if (c.data) lines.push(`  data: ${JSON.stringify(c.data)}`);
     else lines.push(...c.text.split("\n").map((l) => `  > ${l}`));
     return lines.join("\n");
@@ -41,8 +51,10 @@ export function buildPrompt(comments: Comment[]): string {
 
   return [
     `Feedback on your lumen view (${where}). Parts are named by their statement ` +
-      "id in the OpenUI Lang program you rendered; `data:` lines are Form/Choice " +
-      "answers. Address each point, then update the view with render_ui.",
+      "id in the OpenUI Lang program you rendered; a `selected:` line means the " +
+      "comment is about that passage of the rendered part, not the whole part; " +
+      "`data:` lines are Form/Choice answers. Address each point, then update the " +
+      "view with render_ui.",
     ...blocks,
   ].join("\n\n");
 }

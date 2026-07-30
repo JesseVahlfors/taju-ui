@@ -20,7 +20,7 @@ markdown, callouts, and more.
 - **Two ways in** — an **MCP server** (for Claude Code & other agents) and a **CLI**.
 - **Rich components** — 50 Tailwind components (layout, data, charts, media, feedback, interactive).
 - **Live** — every render hot-swaps the browser view over a WebSocket; a history rail keeps past renders.
-- **Feedback by clipboard, [difit](https://github.com/yoshiko-pg/difit)-style** — comment on any part of the view, then **Copy feedback** turns the batch into one prompt you paste into your agent. Works with any agent; no extra tools, flags, or push channel.
+- **Feedback by clipboard, [difit](https://github.com/yoshiko-pg/difit)-style** — comment on any part of the view, or select text to comment on just that passage, then **Copy feedback** turns the batch into one prompt you paste into your agent. Works with any agent; no extra tools, flags, or push channel.
 - **Self-correcting** — `render_ui` validates the program server-side and reports unknown components / missing props back to the agent.
 - **No API keys, offline** — the agent *is* the model, so lumen just parses and renders. Nothing leaves your machine.
 
@@ -113,18 +113,25 @@ lumen never speaks into your agent's session. Instead, like
 back **through you**:
 
 1. **Comment on a part** — toggle **Comment** mode, then click any part of the view to open an **inline comment popover anchored to that block**, Notion-style. The part stays highlighted with a 💬 count, and the comment records the part's statement id and source line.
-2. **Leave an overall note** — the bar at the bottom collects remarks about the whole view.
-3. **Answer a `Form` or `Choice`** — submitted values are recorded into the same batch, as exact structured data.
-4. **📋 Copy feedback** — one button turns the whole batch into a prompt and puts it on the clipboard. Paste it into your agent — any agent — and it knows exactly which statement every remark targets:
+2. **Comment on a passage** — in the same mode, **select any text** and a 💬 pill offers to comment on just that sentence. The passage stays tinted on the canvas and is quoted verbatim to the agent, so a remark about one line of prose does not arrive as a remark about the whole block.
+3. **Leave an overall note** — the bar at the bottom collects remarks about the whole view.
+4. **Answer a `Form` or `Choice`** — submitted values are recorded into the same batch, as exact structured data.
+5. **📋 Copy feedback** — one button turns the whole batch into a prompt and puts it on the clipboard. Paste it into your agent — any agent — and it knows exactly which statement every remark targets:
 
 ```
 Feedback on your lumen view (canvas "main"). Parts are named by their statement
-id in the OpenUI Lang program you rendered; `data:` lines are Form/Choice
-answers. Address each point, then update the view with render_ui.
+id in the OpenUI Lang program you rendered; a `selected:` line means the comment
+is about that passage of the rendered part, not the whole part; `data:` lines are
+Form/Choice answers. Address each point, then update the view with render_ui.
 
 Part `kpis` (render #12):
   kpis = Grid([r, u, c], 3)
   > make this blue
+
+Part `notes` (render #12):
+  notes = Markdown("Shipping **billing v2** unblocked three enterprise deals.")
+  selected: “unblocked three enterprise deals”
+  > two, not three
 
 Overall (render #12):
   > add a legend

@@ -8,6 +8,7 @@ const base: Omit<Comment, "id" | "ts" | "text"> = {
   label: null,
   seq: null,
   source: null,
+  quote: null,
   data: null,
 };
 
@@ -42,6 +43,30 @@ describe("buildPrompt", () => {
     expect(out).toContain("kpis = Grid([r, u], 2)");
     expect(out).toContain("> make this blue");
     expect(out).toContain("render_ui");
+  });
+
+  // A comment on selected text targets a passage of the rendered part, which
+  // the source line alone cannot point at — so the passage is quoted verbatim.
+  test("a comment on selected text quotes the passage", () => {
+    const out = buildPrompt([
+      c({
+        statementId: "intro",
+        source: 'Markdown("Ship it on **Friday**, after the freeze.")',
+        quote: "Ship it on Friday",
+        text: "too risky, say Monday",
+      }),
+    ]);
+    expect(out).toContain("Part `intro`:");
+    expect(out).toContain("selected: “Ship it on Friday”");
+    expect(out).toContain("> too risky, say Monday");
+  });
+
+  test("a quoted passage is flattened to one line and truncated", () => {
+    const long = buildPrompt([c({ statementId: "a", quote: "x".repeat(400) })]);
+    expect(long).toContain(`selected: “${"x".repeat(300)}…”`);
+
+    const wrapped = buildPrompt([c({ statementId: "a", quote: " first\n\n  second " })]);
+    expect(wrapped).toContain("selected: “first second”");
   });
 
   test("an overall note has no part header", () => {

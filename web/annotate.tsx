@@ -8,18 +8,32 @@ import { isComposing } from "./ime";
 /** Per-part source diff of the current render vs. its predecessor. */
 export type PartDiff = { before: string | null; after: string; seq: number };
 
+/**
+ * What the open popover is attached to: a whole part, or — when the human
+ * selected text first — a passage inside it. The live `range` is kept (not just
+ * the rect it had) so the popover can follow the passage through scrolling.
+ */
+export type Target = {
+  sid: string;
+  el: HTMLElement;
+  quote: string | null;
+  range: Range | null;
+};
+
 export type AnnotateCtx = {
   /** Comment layer on — parts become selectable (toggled from the header). */
   mode: boolean;
-  /** The part whose comment popover is open, with its anchor element. */
-  active: { sid: string; el: HTMLElement } | null;
+  /** The part whose comment popover is open, with its anchor. */
+  active: Target | null;
   /** Open the popover for a part (toggles closed if it is already open). */
   toggle: (sid: string, el: HTMLElement) => void;
+  /** Open the popover for a selected passage inside a part. */
+  openQuote: (t: Target) => void;
   close: () => void;
   commentsFor: (sid: string) => Comment[];
   /** How this part changed in the current render, or null if unchanged. */
   diffFor: (sid: string) => PartDiff | null;
-  add: (sid: string, text: string) => void;
+  add: (sid: string, text: string, quote: string | null) => void;
   remove: (id: string) => void;
   labelFor: (sid: string) => string;
 };
@@ -28,6 +42,7 @@ const Ctx = createContext<AnnotateCtx>({
   mode: false,
   active: null,
   toggle: () => {},
+  openQuote: () => {},
   close: () => {},
   commentsFor: () => [],
   diffFor: () => null,
@@ -75,9 +90,13 @@ export function Annotatable({
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- keyboard path is the 💬 button
     <div
       ref={ref}
+      data-sid={statementId}
       className={`lumen-part group/annot relative cursor-pointer rounded-lg transition-colors ${ring}`}
       onClick={(e) => {
         e.stopPropagation();
+        // A drag that ends in a click is a text selection, not a click on the
+        // part: the selection bubble takes it from here.
+        if (!window.getSelection()?.isCollapsed) return;
         if (ref.current) c.toggle(statementId, ref.current);
       }}
     >
@@ -102,9 +121,24 @@ export function Annotatable({
   );
 }
 
+/**
+ * The rect to anchor to: the whole part, or — for a passage — the part's width
+ * at the passage's height. Anchoring to the selection itself would put the
+ * popover on top of the text it is about; borrowing the part's edges keeps it in
+ * the margin, beside the line, the way a document editor does it. A range whose
+ * nodes a re-render replaced measures 0×0, and falls back to the part.
+ */
+function anchorRect(t: Target): DOMRect {
+  const part = t.el.getBoundingClientRect();
+  if (t.range) {
+    const r = t.range.getBoundingClientRect();
+    if (r.width || r.height) return new DOMRect(part.x, r.y, part.width, r.height);
+  }
+  return part;
+}
+
 /** Anchored comment popover — rendered once at document.body via a portal. */
-function place(el: HTMLElement) {
-  const r = el.getBoundingClientRect();
+function place(r: DOMRect) {
   const W = 320;
   const M = 12;
   const H = 260;
@@ -128,6 +162,15 @@ function fmtTime(ts: number) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+/** The passage a comment is about, echoed so the target stays visible. */
+function Quote({ text }: { text: string }) {
+  return (
+    <p className="mb-1 line-clamp-4 border-l-2 border-amber-400 pl-2 text-[13px] italic leading-snug text-slate-500 dark:border-amber-400/70 dark:text-slate-400">
+      {text}
+    </p>
+  );
 }
 
 /** Shows what the latest render changed for this part — before struck, after added. */
@@ -156,13 +199,15 @@ export function CommentPopover() {
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const [text, setText] = useState("");
   const sid = c.active?.sid ?? null;
+  const quote = c.active?.quote ?? null;
 
-  // Reset the draft whenever a different part is opened. Adjusting state during
-  // render beats an effect: the popover never paints one frame with the old
-  // part's half-typed comment in it.
-  const [draftFor, setDraftFor] = useState(sid);
-  if (sid !== draftFor) {
-    setDraftFor(sid);
+  // Reset the draft whenever a different part — or a different passage of the
+  // same part — is opened. Adjusting state during render beats an effect: the
+  // popover never paints one frame with the old target's half-typed comment.
+  const draftKey = `${sid} ${quote}`;
+  const [draftFor, setDraftFor] = useState(draftKey);
+  if (draftKey !== draftFor) {
+    setDraftFor(draftKey);
     setText("");
   }
 
@@ -172,7 +217,7 @@ export function CommentPopover() {
       setPos(null);
       return;
     }
-    const compute = () => setPos(place(c.active!.el));
+    const compute = () => setPos(place(anchorRect(c.active!)));
     compute();
     window.addEventListener("scroll", compute, true);
     window.addEventListener("resize", compute);
@@ -191,7 +236,13 @@ export function CommentPopover() {
     };
     const onDown = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
-      if (t?.closest?.(".lumen-popover") || t?.closest?.(".lumen-part")) return;
+      if (
+        t?.closest?.(".lumen-popover") ||
+        t?.closest?.(".lumen-part") ||
+        t?.closest?.(".lumen-bubble")
+      ) {
+        return;
+      }
       close();
     };
     window.addEventListener("keydown", onKey);
@@ -207,7 +258,7 @@ export function CommentPopover() {
   const diff = c.diffFor(sid);
   const submit = () => {
     if (!text.trim()) return;
-    c.add(sid, text.trim());
+    c.add(sid, text.trim(), quote);
     setText("");
   };
 
@@ -219,6 +270,7 @@ export function CommentPopover() {
       <div className="flex items-center justify-between border-b border-black/5 px-3 py-2 dark:border-white/10">
         <span className="truncate text-xs font-semibold uppercase tracking-wide text-slate-400">
           {c.labelFor(sid)}
+          {quote && <span className="normal-case"> · selected text</span>}
         </span>
         <button
           type="button"
@@ -230,6 +282,7 @@ export function CommentPopover() {
       </div>
 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+        {quote && <Quote text={quote} />}
         {diff && <DiffCard diff={diff} />}
         {comments.length ? (
           comments.map((cm) => (
@@ -237,6 +290,10 @@ export function CommentPopover() {
               key={cm.id}
               className="group/cmt rounded-lg bg-slate-100 px-3 py-1.5 dark:bg-slate-800"
             >
+              {/* A part's popover lists every comment on it, so each one has to
+                  say whether it was about the whole part or one passage — except
+                  the passage already shown above as the current target. */}
+              {cm.quote && cm.quote !== quote && <Quote text={cm.quote} />}
               <p className="whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-200">
                 {cm.text}
               </p>
@@ -295,4 +352,230 @@ export function CommentPopover() {
     </div>,
     document.body,
   );
+}
+
+/* --------------------------------------------- selection → passage comment */
+
+/** The commentable part a node sits in, or null if it is outside the canvas. */
+function partOf(node: Node | null): HTMLElement | null {
+  const el =
+    node?.nodeType === Node.ELEMENT_NODE
+      ? (node as HTMLElement)
+      : (node?.parentElement ?? null);
+  return el?.closest<HTMLElement>(".lumen-part") ?? null;
+}
+
+/** A pill just above the selection — the mouse-side entry to a quote comment. */
+function bubblePos(range: Range) {
+  const rects = range.getClientRects();
+  const first = rects.length ? rects[0] : range.getBoundingClientRect();
+  const last = rects.length ? rects[rects.length - 1] : first;
+  const W = 130;
+  const M = 8;
+  let top = first.top - 34;
+  if (top < M) top = last.bottom + 6; // no room above — sit under the passage
+  const left = Math.min(Math.max(M, first.left), window.innerWidth - W - M);
+  return { top, left };
+}
+
+/**
+ * Selecting text inside a part offers to comment on just that passage, the way
+ * a document editor does. The whole-part popover stays reachable by clicking the
+ * part with nothing selected, so the two gestures never compete.
+ */
+export function SelectionBubble() {
+  const c = useAnnotate();
+  const [sel, setSel] = useState<Target | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    if (!c.mode) {
+      setSel(null);
+      return;
+    }
+    // Read on mouseup/keyup rather than on selectionchange: mid-drag the pill
+    // would chase the cursor. Collapsing the selection hides it immediately.
+    const read = () => {
+      const s = window.getSelection();
+      if (!s || s.isCollapsed || !s.rangeCount) return setSel(null);
+      const quote = s.toString().trim();
+      const range = s.getRangeAt(0);
+      const el = partOf(range.commonAncestorContainer);
+      const sid = el?.dataset.sid;
+      if (!quote || !el || !sid) return setSel(null);
+      setSel({ sid, el, quote, range: range.cloneRange() });
+    };
+    const onUp = () => setTimeout(read, 0); // the selection settles after the event
+    const onChange = () => {
+      if (window.getSelection()?.isCollapsed) setSel(null);
+    };
+    document.addEventListener("mouseup", onUp);
+    document.addEventListener("keyup", onUp);
+    document.addEventListener("selectionchange", onChange);
+    return () => {
+      document.removeEventListener("mouseup", onUp);
+      document.removeEventListener("keyup", onUp);
+      document.removeEventListener("selectionchange", onChange);
+    };
+  }, [c.mode]);
+
+  // Follow the passage through scroll/resize, like the popover does.
+  useEffect(() => {
+    if (!sel?.range) {
+      setPos(null);
+      return;
+    }
+    const compute = () => setPos(bubblePos(sel.range!));
+    compute();
+    window.addEventListener("scroll", compute, true);
+    window.addEventListener("resize", compute);
+    return () => {
+      window.removeEventListener("scroll", compute, true);
+      window.removeEventListener("resize", compute);
+    };
+  }, [sel]);
+
+  if (!sel || !pos) return null;
+
+  return createPortal(
+    <button
+      type="button"
+      className="lumen-bubble fixed z-[65] flex items-center gap-1 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-medium text-white shadow-lg shadow-black/20 hover:bg-slate-700 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+      style={{ top: pos.top, left: pos.left }}
+      // Keep the browser from dropping the selection before the click lands —
+      // and the captured range is what the popover anchors to.
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        c.openQuote(sel);
+        // The passage stays visibly marked by the active highlight, so holding
+        // the raw selection as well would only fight the popover for focus.
+        window.getSelection()?.removeAllRanges();
+        setSel(null);
+      }}
+    >
+      <span aria-hidden>💬</span> Comment
+    </button>,
+    document.body,
+  );
+}
+
+/* ------------------------------------------------------ passage highlights */
+
+type HighlightCtor = new (...ranges: Range[]) => { priority: number };
+
+const NAMES = ["lumen-quote", "lumen-quote-active"] as const;
+
+/** The Custom Highlight API, when the browser has it. */
+function highlights(): {
+  reg: Map<string, unknown>;
+  Highlight: HighlightCtor;
+} | null {
+  const w = window as unknown as { Highlight?: HighlightCtor };
+  const reg = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
+  return typeof w.Highlight === "function" && reg ? { reg, Highlight: w.Highlight } : null;
+}
+
+function escapeRe(s: string) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Re-find a quoted passage in a part's rendered text. The quote was captured
+ * from the DOM as the human saw it, but a re-render replaces the text nodes it
+ * spanned — so it is matched by content, with whitespace in the quote matching
+ * any (or no) whitespace in the DOM. That also bridges the block boundaries
+ * `Selection.toString()` reports as newlines but the DOM has no character for.
+ */
+export function findRange(root: HTMLElement, quote: string): Range | null {
+  const nodes: Text[] = [];
+  const starts: number[] = [];
+  let text = "";
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = n as Text;
+    if (!t.data) continue;
+    starts.push(text.length);
+    nodes.push(t);
+    text += t.data;
+  }
+  const words = quote.trim().split(/\s+/).filter(Boolean).map(escapeRe);
+  if (!words.length) return null;
+  const m = new RegExp(words.join("\\s*")).exec(text);
+  if (!m) return null;
+
+  const at = (offset: number) => {
+    let i = 0;
+    while (i + 1 < starts.length && starts[i + 1] <= offset) i++;
+    return { node: nodes[i], offset: offset - starts[i] };
+  };
+  const a = at(m.index);
+  const b = at(m.index + m[0].length);
+  const range = document.createRange();
+  try {
+    range.setStart(a.node, a.offset);
+    range.setEnd(b.node, b.offset);
+  } catch {
+    return null; // the text moved between the walk and here
+  }
+  return range;
+}
+
+/**
+ * Keeps every commented passage tinted on the canvas, so a comment on text is
+ * as visible as the ring around a commented part. Painted with the Custom
+ * Highlight API — no wrapper elements, so the rendered view is untouched and
+ * browsers without it simply show no tint.
+ */
+export function QuoteHighlights({
+  comments,
+  renderKey,
+}: {
+  comments: Comment[];
+  /** Bumps when the canvas re-renders, so the passages are re-found. */
+  renderKey: number | string | null;
+}) {
+  const { mode, active } = useAnnotate();
+
+  useEffect(() => {
+    const api = highlights();
+    if (!api) return;
+    const { reg, Highlight } = api;
+    if (!mode) {
+      for (const n of NAMES) reg.delete(n);
+      return;
+    }
+    // Set rather than clear-then-set: this runs with the DOM already committed,
+    // so replacing the registry entries outright keeps the tint from blinking.
+    const ranges: Range[] = [];
+    for (const c of comments) {
+      if (!c.quote || !c.statementId) continue;
+      const part = document.querySelector<HTMLElement>(
+        `.lumen-part[data-sid="${CSS.escape(c.statementId)}"]`,
+      );
+      const r = part && findRange(part, c.quote);
+      if (r) ranges.push(r);
+    }
+    if (ranges.length) reg.set("lumen-quote", new Highlight(...ranges));
+    else reg.delete("lumen-quote");
+
+    // The passage being commented on right now outranks the settled ones.
+    if (active?.range) {
+      const h = new Highlight(active.range);
+      h.priority = 1;
+      reg.set("lumen-quote-active", h);
+    } else {
+      reg.delete("lumen-quote-active");
+    }
+  }, [mode, comments, active, renderKey]);
+
+  // Highlights live on the document, not in the tree — they have to be taken
+  // down by hand when this layer goes away.
+  useEffect(() => {
+    const api = highlights();
+    return () => {
+      if (api) for (const n of NAMES) api.reg.delete(n);
+    };
+  }, []);
+
+  return null;
 }
