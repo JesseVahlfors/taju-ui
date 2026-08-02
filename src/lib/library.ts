@@ -53,6 +53,11 @@ export function guide(): string {
       "Use Markdown for any rich prose, and charts/tables for data.",
     additionalRules: [
       "Every program must define `root`.",
+      "Structure the view so a glance places every title: `Page` holds `Section`s, a " +
+        "`Section` holds `Card`s and other components. Titles are sized by where they " +
+        "sit, not by what you ask for — a `Heading`'s `level` is relative to its " +
+        "container and can never outshout it — so reach for real nesting instead of " +
+        "big headings, and give any group of three or more components a `Section`.",
       "Reference other statements by their identifier; define each identifier on its own line.",
       "Object literals use { key: value }; arrays use [a, b, c].",
       "Positional arguments map to props in the order shown in each component signature.",

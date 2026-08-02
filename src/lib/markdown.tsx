@@ -1,5 +1,6 @@
 import type React from "react";
 import { safeHref } from "./href";
+import { MAX_LEVEL, SUBLABEL_CLASS, TITLE_CLASS, useLevel } from "./hierarchy";
 
 // A small, dependency-free Markdown renderer. It produces React nodes
 // directly (never raw HTML) so there is no injection surface. Supports the
@@ -66,8 +67,31 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
   return nodes;
 }
 
+/**
+ * The shallowest heading a block uses, so its own hierarchy can be measured
+ * from there — a note that starts at `##` reads the same as one that starts at
+ * `#`, and the difference between `##` and `###` survives either way.
+ */
+function topHeading(lines: string[]): number {
+  let top = 6;
+  let fenced = false;
+  for (const line of lines) {
+    if (line.trim().startsWith("```")) fenced = !fenced;
+    else if (!fenced) {
+      const m = /^(#{1,6})\s+/.exec(line);
+      if (m && m[1].length < top) top = m[1].length;
+    }
+  }
+  return top;
+}
+
 export function Markdown({ text }: { text: string }) {
+  // Prose headings ride the same scale as component titles, measured down from
+  // wherever the prose sits: an `#` inside a Card is a label in that card, not a
+  // second page title.
+  const base = useLevel();
   const lines = (text ?? "").replace(/\r\n/g, "\n").split("\n");
+  const top = topHeading(lines);
   const blocks: React.ReactNode[] = [];
   let i = 0;
   let k = 0;
@@ -111,20 +135,10 @@ export function Markdown({ text }: { text: string }) {
     // Heading
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
     if (h) {
-      const level = h[1].length;
-      const sizes = [
-        "text-2xl font-bold",
-        "text-xl font-bold",
-        "text-lg font-semibold",
-        "text-base font-semibold",
-        "text-sm font-semibold",
-        "text-sm font-medium",
-      ];
+      const level = base + h[1].length - top;
+      const cls = level > MAX_LEVEL ? SUBLABEL_CLASS : TITLE_CLASS[level];
       blocks.push(
-        <p
-          key={k++}
-          className={`mt-4 mb-1 ${sizes[level - 1]} text-slate-900 dark:text-slate-100`}
-        >
+        <p key={k++} className={`mt-4 mb-1 ${cls}`}>
           {renderInline(h[2], `h${k}`)}
         </p>,
       );

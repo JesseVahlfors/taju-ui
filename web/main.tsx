@@ -288,7 +288,9 @@ function FeedbackBar({
           ))}
         </div>
       )}
-      <div className="flex items-end gap-2 px-4 py-3">
+      {/* On a phone the note box takes its own row: three controls sharing one
+          line left it four words wide. */}
+      <div className="flex flex-wrap items-end gap-2 px-3 py-3 sm:flex-nowrap sm:px-4">
         <AutoTextarea
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -301,35 +303,37 @@ function FeedbackBar({
           }}
           maxRows={8}
           placeholder="Add an overall note… (💬 to comment on a part)"
-          className="flex-1 resize-none rounded-2xl border border-black/10 bg-white px-4 py-2 text-sm leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
+          className="w-full min-w-0 flex-1 basis-full resize-none rounded-2xl border border-black/10 bg-white px-4 py-2 text-sm leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none sm:basis-auto dark:border-white/10 dark:bg-slate-800 dark:text-slate-100"
         />
-        <button
-          type="button"
-          onClick={add}
-          disabled={!q.trim()}
-          className="rounded-full bg-black/5 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-black/10 disabled:opacity-40 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
-        >
-          Add
-        </button>
-        <button
-          type="button"
-          onClick={onCopy}
-          disabled={!totalCount}
-          title="Copy all recorded feedback as a prompt, then paste it into your agent"
-          className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
-        >
-          📋 Copy feedback{totalCount ? ` (${totalCount})` : ""}
-        </button>
-        {totalCount > 0 && (
+        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
           <button
             type="button"
-            onClick={onClear}
-            title="Discard all recorded feedback"
-            className="rounded-full px-2 py-2 text-sm text-slate-400 hover:bg-black/5 hover:text-rose-500 dark:hover:bg-white/10"
+            onClick={add}
+            disabled={!q.trim()}
+            className="shrink-0 rounded-full bg-black/5 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-black/10 disabled:opacity-40 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
           >
-            🗑
+            Add
           </button>
-        )}
+          <button
+            type="button"
+            onClick={onCopy}
+            disabled={!totalCount}
+            title="Copy all recorded feedback as a prompt, then paste it into your agent"
+            className="shrink-0 rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+          >
+            📋 Copy feedback{totalCount ? ` (${totalCount})` : ""}
+          </button>
+          {totalCount > 0 && (
+            <button
+              type="button"
+              onClick={onClear}
+              title="Discard all recorded feedback"
+              className="shrink-0 rounded-full px-2 py-2 text-sm text-slate-400 hover:bg-black/5 hover:text-rose-500 dark:hover:bg-white/10"
+            >
+              🗑
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -679,22 +683,28 @@ function App() {
   };
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      {/* top bar */}
-      <header className="flex items-center gap-3 border-b border-black/10 bg-white/70 px-4 py-2.5 backdrop-blur dark:border-white/10 dark:bg-slate-900/70">
-        <span className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 text-sm text-white">
+    // `overflow-x-hidden`: nothing in the shell may push the page wider than the
+    // viewport — a phone that scrolls sideways shows a dead strip beside every
+    // row that *does* fit.
+    <div className="flex h-full flex-col overflow-x-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      {/* top bar — wraps rather than overflowing once the toolbar runs out of room */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-black/10 bg-white/70 px-3 py-2 backdrop-blur sm:px-4 sm:py-2.5 dark:border-white/10 dark:bg-slate-900/70">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 text-sm text-white">
           ✦
         </span>
-        <span className="font-semibold tracking-tight">lumen</span>
+        <span className="shrink-0 font-semibold tracking-tight">lumen</span>
         {shown?.title && (
-          <>
+          // `min-w-32` gives the title first claim on the row: the toolbar wraps
+          // to a second line rather than squeezing the name of what you're
+          // looking at down to nothing.
+          <span className="flex min-w-32 flex-1 items-center gap-3">
             <span className="text-slate-300 dark:text-slate-600">/</span>
             <span className="truncate text-sm text-slate-600 dark:text-slate-300">
               {shown.title}
             </span>
-          </>
+          </span>
         )}
-        <div className="ml-auto flex items-center gap-3 text-sm">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 text-sm sm:gap-x-3">
           {!isLive && (
             <button
               type="button"
@@ -709,11 +719,11 @@ function App() {
             title={connected ? "connected" : "reconnecting…"}
           >
             <span
-              className={`h-2 w-2 rounded-full ${
+              className={`h-2 w-2 shrink-0 rounded-full ${
                 connected ? "bg-emerald-500" : "bg-amber-400 animate-pulse"
               }`}
             />
-            {connected ? "live" : "reconnecting"}
+            <span className="hidden sm:inline">{connected ? "live" : "reconnecting"}</span>
           </span>
           {shown && prevDoc && (
             <button
@@ -726,7 +736,7 @@ function App() {
                   : "bg-black/5 text-slate-600 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200"
               }`}
             >
-              ± Diff
+              ±<span className="hidden sm:inline"> Diff</span>
             </button>
           )}
           {shown && (
@@ -740,7 +750,8 @@ function App() {
                   : "bg-black/5 text-slate-600 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200"
               }`}
             >
-              💬 Comment{partCommentCount ? ` (${partCommentCount})` : ""}
+              💬<span className="hidden sm:inline"> Comment</span>
+              {partCommentCount ? ` (${partCommentCount})` : ""}
             </button>
           )}
           {shown && canvasId && (
@@ -750,7 +761,7 @@ function App() {
               title="Download this view as a self-contained HTML file"
               className="rounded-md px-2 py-1 text-xs text-slate-500 hover:bg-black/5 hover:text-slate-800 dark:hover:bg-white/10 dark:hover:text-slate-100"
             >
-              ⇩ Export
+              ⇩<span className="hidden sm:inline"> Export</span>
             </a>
           )}
           {shown && (
@@ -818,14 +829,14 @@ function App() {
           {/* canvas + feedback tray */}
           <div className="flex min-w-0 flex-1 flex-col">
             {mode && shown && !(diffView && prevDoc) && (
-              <div className="border-b border-indigo-200/60 bg-indigo-50/70 px-6 py-1.5 text-xs text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
+              <div className="border-b border-indigo-200/60 bg-indigo-50/70 px-4 py-1.5 sm:px-6 text-xs text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
                 Comment mode — hover a part and click the 💬, or click the part itself.
                 Select any text to comment on just that passage. Press <kbd>Esc</kbd> to
                 close.
               </div>
             )}
             {isAwaited && (
-              <div className="flex items-center gap-2 border-b border-emerald-300/50 bg-emerald-50 px-6 py-2 text-sm text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <div className="flex items-center gap-2 border-b border-emerald-300/50 bg-emerald-50 px-4 py-2 sm:px-6 text-sm text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
                 <span className="relative flex h-2 w-2 shrink-0">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
@@ -835,14 +846,14 @@ function App() {
               </div>
             )}
             {errors.length > 0 && shown && (
-              <div className="border-b border-amber-300/50 bg-amber-50 px-6 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+              <div className="border-b border-amber-300/50 bg-amber-50 px-4 py-2 sm:px-6 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
                 {errors.length} rendering issue{errors.length > 1 ? "s" : ""}:{" "}
                 {errors.slice(0, 3).join("; ")}
                 {errors.length > 3 ? "…" : ""}
               </div>
             )}
             <main className="min-h-0 flex-1 overflow-y-auto">
-              <div className="@container mx-auto min-h-full w-full max-w-5xl p-6 md:p-10">
+              <div className="@container mx-auto min-h-full w-full max-w-5xl p-4 sm:p-6 md:p-10">
                 {shown && diffView && prevDoc ? (
                   <DiffView
                     beforeUi={prevDoc.ui}
@@ -920,7 +931,7 @@ function ExportedView({ doc }: { doc: { ui: string; title: string | null } }) {
   }, []);
   return (
     <div className="min-h-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <div className="@container mx-auto w-full max-w-5xl p-6 md:p-10">
+      <div className="@container mx-auto w-full max-w-5xl p-4 sm:p-6 md:p-10">
         <Renderer response={doc.ui} library={webLibrary} />
       </div>
       <footer className="pb-6 text-center text-xs text-slate-400">

@@ -10,6 +10,25 @@ to npm with provenance and opens the GitHub Release.
 
 ## [Unreleased]
 
+### Changed
+
+- **Titles are sized by where they sit**, not by what the program asks for. One
+  four-step scale runs through every component — page (big, ruled off), section
+  (accent bar and hairline), panel (plain semibold on its own surface), label
+  (small caps) — and each titled container renders its children a step down. A
+  `Heading`'s `level` is now relative to its container, so a heading inside a
+  Card can no longer outshout the Card, and Markdown headings are measured from
+  wherever the prose sits.
+- **The web shell fits a phone.** The top bar wraps instead of pushing the page
+  wider than the viewport, which used to leave a dead strip of scroll down the
+  right of every other row; the feedback tray gives its note box a full row on
+  narrow screens.
+
+### Added
+
+- A render with no title of its own takes the title of the `Page` it draws, so
+  the history rail and the top bar name the view instead of "Render #7".
+
 ## [0.1.1] — 2026-07-30
 
 ### Added

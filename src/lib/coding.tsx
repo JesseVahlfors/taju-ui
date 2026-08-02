@@ -3,6 +3,7 @@ import { z } from "zod";
 import { defineComponent } from "@openuidev/react-lang";
 import { highlight } from "./highlight";
 import { EditorLink } from "./editor";
+import { TITLE_CLASS, TitleBlock, useTitleLevel } from "./hierarchy";
 
 /**
  * Components for what a coding agent actually has to show: a patch it wrote,
@@ -293,11 +294,7 @@ const Steps = defineComponent({
     const items = props.items ?? [];
     return (
       <div className="flex flex-col gap-3">
-        {props.title && (
-          <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-            {props.title}
-          </h3>
-        )}
+        <TitleBlock level={useTitleLevel(2)} title={props.title} />
         <ol className="flex flex-col">
           {items.map((it: any, i: number) => {
             const status = it.status ?? "pending";
@@ -643,7 +640,7 @@ const DiffStat = defineComponent({
     return (
       <div className="flex flex-col gap-2 rounded-xl border border-black/10 p-3 dark:border-white/10">
         <div className="flex items-baseline justify-between gap-3">
-          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+          <h3 className={TITLE_CLASS[3]}>
             {props.title ?? `${files.length} file${files.length === 1 ? "" : "s"} changed`}
           </h3>
           <span className="font-mono text-xs">

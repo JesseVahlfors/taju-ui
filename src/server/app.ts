@@ -40,6 +40,20 @@ export type Canvas = {
   createdAt: number;
 };
 
+/**
+ * The title of the `Page` a program renders, for callers that did not pass one.
+ * Without it every entry in the history rail reads "Render #7" and the top bar
+ * has nothing to name the view with — the program already said what this is.
+ */
+export function pageTitle(ui: string): string | null {
+  const m = /^\s*root\s*=\s*Page\(\s*"((?:[^"\\]|\\.)*)"/m.exec(ui ?? "");
+  if (!m) return null;
+  const text = m[1].replace(/\\(["\\nt])/g, (_, c) =>
+    c === "n" ? "\n" : c === "t" ? "\t" : c,
+  );
+  return text.trim() || null;
+}
+
 export const DIST_DIR = fileURLToPath(new URL("../../dist", import.meta.url));
 const HISTORY_CAP = 50;
 export const DEFAULT_CANVAS = "main";
@@ -430,7 +444,7 @@ export function createServer(
     const id = (canvasId ?? "").trim() || DEFAULT_CANVAS;
     const canvas = ensureCanvas(id);
     seq += 1;
-    const doc: RenderDoc = { seq, ui, title, ts: Date.now() };
+    const doc: RenderDoc = { seq, ui, title: title ?? pageTitle(ui), ts: Date.now() };
     canvas.current = doc;
     canvas.history.unshift(doc);
     if (canvas.history.length > HISTORY_CAP) canvas.history.pop();
@@ -458,7 +472,9 @@ export function createServer(
     const doc: RenderDoc = {
       seq,
       ui: merged.ui,
-      title: title ?? canvas.current.title,
+      // A patch keeps the title it was given, then the one it is updating —
+      // only an untitled render falls back to the Page's own heading.
+      title: title ?? canvas.current.title ?? pageTitle(merged.ui),
       ts: Date.now(),
     };
     canvas.current = doc;

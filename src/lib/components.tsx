@@ -10,6 +10,7 @@ import { STATUS_COMPONENTS, STATUS_COMPONENT_NAMES } from "./status";
 import { GRAPH_COMPONENTS, GRAPH_COMPONENT_NAMES } from "./graph";
 import { highlight } from "./highlight";
 import { useRemoteData } from "./data";
+import { Level, TITLE_CLASS, TitleBlock, useLevel, useTitleLevel } from "./hierarchy";
 
 // Every component renderer receives { props, renderNode, statementId }.
 // `props` are the named props mapped from OpenUI Lang positional args, and
@@ -40,21 +41,15 @@ const Page = defineComponent({
     children: z.array(z.any()).describe("Child components rendered in order"),
     subtitle: z.string().optional().describe("Muted line under the title"),
   }),
-  component: ({ props, renderNode }: R) => (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
-      {props.title && (
-        <header className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-            {props.title}
-          </h1>
-          {props.subtitle && (
-            <p className="text-slate-500 dark:text-slate-400">{props.subtitle}</p>
-          )}
-        </header>
-      )}
-      {many(renderNode, props.children)}
-    </div>
-  ),
+  component: ({ props, renderNode }: R) => {
+    const lvl = useTitleLevel(0);
+    return (
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+        <TitleBlock level={lvl} title={props.title} subtitle={props.subtitle} />
+        <Level level={lvl + 1}>{many(renderNode, props.children)}</Level>
+      </div>
+    );
+  },
 });
 
 const Stack = defineComponent({
@@ -127,25 +122,22 @@ const Grid = defineComponent({
 
 const Section = defineComponent({
   name: "Section",
-  description: "A titled section grouping child components under a heading.",
+  description:
+    "A titled section grouping child components under a heading. The top level of grouping inside a Page — reach for it before dumping components at page level, and put Cards inside it rather than the other way round.",
   props: z.object({
     title: z.string().describe("Section heading"),
     children: z.array(z.any()).describe("Child components"),
     subtitle: z.string().optional(),
   }),
-  component: ({ props, renderNode }: R) => (
-    <section className="flex flex-col gap-3">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-          {props.title}
-        </h2>
-        {props.subtitle && (
-          <p className="text-sm text-slate-500 dark:text-slate-400">{props.subtitle}</p>
-        )}
-      </div>
-      {many(renderNode, props.children)}
-    </section>
-  ),
+  component: ({ props, renderNode }: R) => {
+    const lvl = useTitleLevel(1);
+    return (
+      <section className="flex flex-col gap-3">
+        <TitleBlock level={lvl} title={props.title} subtitle={props.subtitle} />
+        <Level level={lvl + 1}>{many(renderNode, props.children)}</Level>
+      </section>
+    );
+  },
 });
 
 const Card = defineComponent({
@@ -167,23 +159,19 @@ const Card = defineComponent({
       rose: "border-t-4 border-t-rose-500",
       sky: "border-t-4 border-t-sky-500",
     };
+    const lvl = useTitleLevel(2);
     return (
       <div
-        className={`rounded-xl border border-black/10 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900 ${accents[props.accent] ?? ""}`}
+        className={`rounded-xl border border-black/10 bg-white p-4 shadow-sm sm:p-5 dark:border-white/10 dark:bg-slate-900 ${accents[props.accent] ?? ""}`}
       >
         {(props.title || props.subtitle) && (
           <div className="mb-3">
-            {props.title && (
-              <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                {props.title}
-              </h3>
-            )}
-            {props.subtitle && (
-              <p className="text-sm text-slate-500 dark:text-slate-400">{props.subtitle}</p>
-            )}
+            <TitleBlock level={lvl} title={props.title} subtitle={props.subtitle} />
           </div>
         )}
-        <div className="flex flex-col gap-3">{many(renderNode, props.children)}</div>
+        <Level level={lvl + 1}>
+          <div className="flex flex-col gap-3">{many(renderNode, props.children)}</div>
+        </Level>
       </div>
     );
   },
@@ -193,22 +181,19 @@ const Card = defineComponent({
 
 const Heading = defineComponent({
   name: "Heading",
-  description: "A heading. `level` 1-4 controls size.",
+  description:
+    "A standalone heading. `level` 1-4 is relative to where the heading sits: level 1 is as loud as the container it is in allows, and each step is quieter. Nesting decides the weight, so a heading inside a Card always reads below that Card's title — use `Section` when you want a real page-level group.",
   props: z.object({
     text: z.string(),
-    level: z.number().optional().describe("1-4, default 2"),
+    level: z.number().optional().describe("1-4, relative to the container; default 2"),
   }),
   component: ({ props }: R) => {
-    const lvl = Math.min(4, Math.max(1, Math.round(props.level ?? 2)));
-    const sizes: Record<number, string> = {
-      1: "text-2xl font-bold",
-      2: "text-xl font-bold",
-      3: "text-lg font-semibold",
-      4: "text-base font-semibold",
-    };
-    return (
-      <p className={`${sizes[lvl]} text-slate-900 dark:text-slate-100`}>{props.text}</p>
-    );
+    // Relative, never absolute: the level the program asks for is measured down
+    // from wherever the heading landed, so it can only ever go quieter than its
+    // container's own title.
+    const here = useLevel();
+    const asked = Math.min(4, Math.max(1, Math.round(props.level ?? 2)));
+    return <TitleBlock level={here + asked - 1} title={props.text} />;
   },
 });
 
@@ -747,14 +732,11 @@ const Compare = defineComponent({
     const options: Array<{ label: string; note?: string }> = props.options ?? [];
     const rows: Array<{ label: string; values: Cell[] }> = props.rows ?? [];
     const pick = options.findIndex((o) => o.label === props.recommended);
+    const lvl = useTitleLevel(2);
 
     return (
       <div className="flex flex-col gap-2">
-        {props.title && (
-          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-            {props.title}
-          </h3>
-        )}
+        <TitleBlock level={lvl} title={props.title} />
         <div className="overflow-x-auto rounded-xl border border-black/10 dark:border-white/10">
           <table className="w-full border-collapse text-sm">
             <thead>
@@ -987,19 +969,20 @@ const Callout = defineComponent({
     icon: z.string().optional().describe("An emoji"),
     title: z.string().optional(),
   }),
-  component: ({ props, renderNode }: R) => (
-    <div className="flex gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10">
-      <span className="text-xl" aria-hidden>
-        {props.icon ?? "💡"}
-      </span>
-      <div className="flex flex-col gap-2">
-        {props.title && (
-          <p className="font-semibold text-slate-900 dark:text-slate-100">{props.title}</p>
-        )}
-        {many(renderNode, props.children)}
+  component: ({ props, renderNode }: R) => {
+    const lvl = useTitleLevel(2);
+    return (
+      <div className="flex gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10">
+        <span className="text-xl" aria-hidden>
+          {props.icon ?? "💡"}
+        </span>
+        <div className="flex min-w-0 flex-col gap-2">
+          <TitleBlock level={lvl} title={props.title} />
+          <Level level={lvl + 1}>{many(renderNode, props.children)}</Level>
+        </div>
       </div>
-    </div>
-  ),
+    );
+  },
 });
 
 /* ------------------------------------------------------------- interactive */
@@ -1129,16 +1112,19 @@ const Accordion = defineComponent({
 /** Every chart sits in the same titled card. */
 const chartCard =
   (body: (props: any) => React.ReactNode) =>
-  ({ props }: R) => (
-    <div className="rounded-xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-slate-900">
-      {props.title && (
-        <h3 className="mb-4 font-semibold text-slate-900 dark:text-slate-100">
-          {props.title}
-        </h3>
-      )}
-      {body(props)}
-    </div>
-  );
+  ({ props }: R) => {
+    const lvl = useTitleLevel(2);
+    return (
+      <div className="rounded-xl border border-black/10 bg-white p-4 sm:p-5 dark:border-white/10 dark:bg-slate-900">
+        {props.title && (
+          <div className="mb-4">
+            <TitleBlock level={lvl} title={props.title} />
+          </div>
+        )}
+        {body(props)}
+      </div>
+    );
+  };
 
 const chartData = z
   .array(
@@ -1473,11 +1459,7 @@ const JsonTree = defineComponent({
   }),
   component: ({ props }: R) => (
     <div className="flex flex-col gap-2">
-      {props.title && (
-        <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-          {props.title}
-        </h3>
-      )}
+      <TitleBlock level={useTitleLevel(2)} title={props.title} />
       <div className="overflow-x-auto rounded-xl border border-black/10 bg-slate-50 p-3 font-mono text-xs dark:border-white/10 dark:bg-slate-900/60">
         <JsonNode
           name={null}
@@ -1522,13 +1504,10 @@ const Board = defineComponent({
       title: string;
       cards?: Array<{ title: string; note?: string; tone?: string }>;
     }> = props.columns ?? [];
+    const lvl = useTitleLevel(2);
     return (
       <div className="flex flex-col gap-2">
-        {props.title && (
-          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-            {props.title}
-          </h3>
-        )}
+        <TitleBlock level={lvl} title={props.title} />
         <div className="grid grid-cols-1 gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
           {columns.map((col, i) => (
             <div
@@ -1536,9 +1515,7 @@ const Board = defineComponent({
               className="flex flex-col gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-900/60"
             >
               <div className="flex items-center justify-between">
-                <h4 className="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-                  {col.title}
-                </h4>
+                <h4 className={TITLE_CLASS[3]}>{col.title}</h4>
                 <span className="text-xs text-slate-400">{(col.cards ?? []).length}</span>
               </div>
               {(col.cards ?? []).map((card, j) => (

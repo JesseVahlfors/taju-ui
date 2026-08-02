@@ -4,6 +4,7 @@ import {
   DEFAULT_CANVAS,
   isWildcardHost,
   lanUrls,
+  pageTitle,
   publicUrlFor,
   type LumenServer,
 } from "../src/server/app";
@@ -83,6 +84,35 @@ describe("canvases", () => {
       canvases: Array<{ id: string }>;
     };
     expect(state.canvases.map((c) => c.id)).toEqual([DEFAULT_CANVAS]);
+  });
+});
+
+describe("titles", () => {
+  test("an untitled render takes the Page's own title", () => {
+    const { doc } = app.render(
+      'root = Page("Release readiness", [a])\na = Text("hi")',
+      null,
+      null,
+    );
+    expect(doc.title).toBe("Release readiness");
+  });
+
+  test("an explicit title wins over the Page's", () => {
+    const { doc } = app.render('root = Page("Ignored")', "From the agent", null);
+    expect(doc.title).toBe("From the agent");
+  });
+
+  test("a patch keeps the title of the render it updates", () => {
+    app.render('root = Page("First")', null, null);
+    const patched = app.patch('root = Page("Second")', null, null)!;
+    expect(patched.doc.title).toBe("First");
+  });
+
+  test("pageTitle reads only a Page root, and unescapes it", () => {
+    expect(pageTitle('root = Page("Say \\"hi\\"", [])')).toBe('Say "hi"');
+    expect(pageTitle('root = Card([a], "Not a page")')).toBeNull();
+    expect(pageTitle('root = Page("   ")')).toBeNull();
+    expect(pageTitle("root = Page()")).toBeNull();
   });
 });
 

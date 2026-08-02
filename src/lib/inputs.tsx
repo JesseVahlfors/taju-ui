@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import { z } from "zod";
 import { defineComponent } from "@openuidev/react-lang";
+import { Level, TitleBlock, useTitleLevel } from "./hierarchy";
 
 /**
  * Interactive inputs: the one path by which a human hands *structured* data
@@ -88,6 +89,7 @@ const Form = defineComponent({
   }),
   component: ({ props, renderNode, statementId }: R & { statementId?: string }) => {
     const submit = useContext(SubmitCtx);
+    const titleLevel = useTitleLevel(2);
     const [values, setValues] = useState<Record<string, unknown>>({});
     const [done, setDone] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -118,25 +120,14 @@ const Form = defineComponent({
           data-lumen-input
           className="flex flex-col gap-4 rounded-xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-slate-900"
         >
-          {(props.title || props.description) && (
-            <div>
-              {props.title && (
-                <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                  {props.title}
-                </h3>
-              )}
-              {props.description && (
-                <p className="text-sm text-slate-500 dark:text-slate-400">
-                  {props.description}
-                </p>
-              )}
-            </div>
-          )}
-          {Array.isArray(props.children)
-            ? props.children.map((c: unknown, i: number) => (
-                <React.Fragment key={i}>{renderNode(c)}</React.Fragment>
-              ))
-            : null}
+          <TitleBlock level={titleLevel} title={props.title} subtitle={props.description} />
+          <Level level={titleLevel + 1}>
+            {Array.isArray(props.children)
+              ? props.children.map((c: unknown, i: number) => (
+                  <React.Fragment key={i}>{renderNode(c)}</React.Fragment>
+                ))
+              : null}
+          </Level>
           <div className="flex items-center gap-3">
             <button
               type="submit"
@@ -505,6 +496,7 @@ const Review = defineComponent({
       props.items ?? [];
     const actions: string[] = props.actions?.length ? props.actions : [...REVIEW_ACTIONS];
     const key = props.name || "review";
+    const titleLevel = useTitleLevel(2);
     const [picked, setPicked] = useState<Record<string, string>>({});
     const [done, setDone] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -533,11 +525,7 @@ const Review = defineComponent({
         data-lumen-input
         className="flex flex-col gap-3 rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-slate-900"
       >
-        {props.title && (
-          <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-            {props.title}
-          </h3>
-        )}
+        <TitleBlock level={titleLevel} title={props.title} />
         <ul className="divide-y divide-black/5 dark:divide-white/5">
           {items.map((it) => (
             <li
