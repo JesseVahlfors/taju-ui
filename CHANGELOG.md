@@ -28,6 +28,8 @@ to npm with provenance and opens the GitHub Release.
 
 - A render with no title of its own takes the title of the `Page` it draws, so
   the history rail and the top bar name the view instead of "Render #7".
+- **History on a phone.** The rail is hidden below `md`, which left past renders
+  unreachable there; a 🕘 button in the top bar now opens them as a drawer.
 
 ## [0.1.1] — 2026-07-30
 

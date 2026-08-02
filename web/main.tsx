@@ -339,6 +339,99 @@ function FeedbackBar({
   );
 }
 
+/**
+ * Past renders of the active canvas, newest first. The same list serves the
+ * desktop rail and the drawer a phone opens — one place to keep them in step.
+ */
+function HistoryList({
+  history,
+  shownSeq,
+  onPick,
+}: {
+  history: RenderDoc[];
+  shownSeq: number | null;
+  onPick: (seq: number) => void;
+}) {
+  return (
+    <>
+      {history.map((d) => {
+        const activeItem = d.seq === shownSeq;
+        return (
+          <button
+            type="button"
+            key={d.seq}
+            onClick={() => onPick(d.seq)}
+            className={`flex w-full flex-col items-start rounded-lg px-2.5 py-2 text-left transition-colors ${
+              activeItem
+                ? "bg-indigo-100 dark:bg-indigo-500/20"
+                : "hover:bg-black/5 dark:hover:bg-white/5"
+            }`}
+          >
+            <span className="w-full truncate text-sm font-medium text-slate-700 dark:text-slate-200">
+              {d.title || `Render #${d.seq}`}
+            </span>
+            <span className="text-xs text-slate-400">{fmtTime(d.ts)}</span>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * The history rail as a drawer, for the widths where the rail itself is hidden.
+ * Without it a phone can only ever see the live view — the past renders are
+ * there, just unreachable.
+ */
+function HistoryDrawer({
+  history,
+  shownSeq,
+  onPick,
+  onClose,
+}: {
+  history: RenderDoc[];
+  shownSeq: number | null;
+  onPick: (seq: number) => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-[68] md:hidden" role="dialog" aria-modal="true">
+      <button
+        type="button"
+        aria-label="Close history"
+        onClick={onClose}
+        className="absolute inset-0 bg-black/40"
+      />
+      <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-black/10 bg-white shadow-xl dark:border-white/10 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-black/10 px-3 py-2.5 dark:border-white/10">
+          <p className="text-xs font-semibold tracking-wide text-slate-400 uppercase">
+            History
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Close history"
+            className="rounded px-2 py-1 text-slate-400 hover:bg-black/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          <HistoryList history={history} shownSeq={shownSeq} onPick={onPick} />
+        </div>
+      </aside>
+    </div>
+  );
+}
+
 /** Canvas tabs — switch between open views, branch, or close one. */
 function TabBar({
   canvases,
@@ -434,6 +527,8 @@ function App() {
   const [diffView, setDiffView] = useState(false);
   const [active, setActive] = useState<Target | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  // The history drawer, for the widths where the rail is hidden.
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   // Keep a valid active canvas as tabs come and go.
   const activeCanvas = useMemo(
@@ -705,6 +800,16 @@ function App() {
           </span>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 text-sm sm:gap-x-3">
+          {history.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              title="Past renders of this canvas"
+              className="rounded-md px-2 py-1 text-xs text-slate-500 hover:bg-black/5 hover:text-slate-800 md:hidden dark:hover:bg-white/10 dark:hover:text-slate-100"
+            >
+              🕘 {history.length}
+            </button>
+          )}
           {!isLive && (
             <button
               type="button"
@@ -800,29 +905,14 @@ function App() {
           {/* history sidebar */}
           {history.length > 0 && (
             <aside className="hidden w-56 shrink-0 overflow-y-auto border-r border-black/10 bg-white/40 p-2 md:block dark:border-white/10 dark:bg-slate-900/40">
-              <p className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <p className="px-2 py-1.5 text-xs font-semibold tracking-wide text-slate-400 uppercase">
                 History
               </p>
-              {history.map((d) => {
-                const activeItem = d.seq === (shown?.seq ?? -1);
-                return (
-                  <button
-                    type="button"
-                    key={d.seq}
-                    onClick={() => setViewingSeq(d.seq)}
-                    className={`flex w-full flex-col items-start rounded-lg px-2.5 py-2 text-left transition-colors ${
-                      activeItem
-                        ? "bg-indigo-100 dark:bg-indigo-500/20"
-                        : "hover:bg-black/5 dark:hover:bg-white/5"
-                    }`}
-                  >
-                    <span className="truncate text-sm font-medium text-slate-700 dark:text-slate-200">
-                      {d.title || `Render #${d.seq}`}
-                    </span>
-                    <span className="text-xs text-slate-400">{fmtTime(d.ts)}</span>
-                  </button>
-                );
-              })}
+              <HistoryList
+                history={history}
+                shownSeq={shown?.seq ?? null}
+                onPick={setViewingSeq}
+              />
             </aside>
           )}
 
@@ -907,6 +997,18 @@ function App() {
           renderKey={`${canvasId}:${shownSeq}:${diffView ? "diff" : "view"}`}
         />
       </AnnotateProvider>
+
+      {historyOpen && history.length > 0 && (
+        <HistoryDrawer
+          history={history}
+          shownSeq={shown?.seq ?? null}
+          onPick={(seq) => {
+            setViewingSeq(seq);
+            setHistoryOpen(false);
+          }}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
 
       {/* flash toast */}
       {flash && (
