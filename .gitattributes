@@ -1,0 +1,8 @@
+* text=auto eol=lf
+
+# This TypeScript source contains an intentional NUL byte.
+/web/annotate.tsx text eol=lf
+
+# Keep image assets byte-for-byte.
+*.gif binary
+*.png binary
