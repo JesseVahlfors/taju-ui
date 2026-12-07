@@ -1,0 +1,46 @@
+name: PR task
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  issues: read
+
+jobs:
+  task-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate task linkage and summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+
+          const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const pr = event.pull_request;
+          const taskId = title => /^(M\d+-(?:\d{2,}[a-z]?|W\d{2,})):\s+\S/.exec(title)?.[1];
+          const id = taskId(pr.title);
+          if (!id) throw new Error('Start the PR title with its milestone task ID.');
+
+          const body = (pr.body ?? '').replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/\r\n/g, '\n');
+          const references = body.match(/\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))\s+(?:#\d+|https?:\/\/\S+|\S+\/\S+#\d+)/gi) ?? [];
+          const issueNumber = /^Closes #([1-9]\d*)[ \t]*$/m.exec(body)?.[1];
+          if (!issueNumber || references.length !== 1) {
+            throw new Error('Include one standalone Closes #<number> line for the task.');
+          }
+
+          const summary = body.split(/^## Summary[ \t]*$/mi)[1]?.split(/^#{1,2}[ \t]/m)[0];
+          if (!summary?.trim()) throw new Error('Write a nonempty PR summary.');
+
+          const response = await fetch(process.env.GITHUB_API_URL +
+            '/repos/' + event.repository.full_name + '/issues/' + issueNumber, {
+            headers: { Authorization: 'Bearer ' + process.env.GH_TOKEN }
+          });
+          if (!response.ok) throw new Error('Cannot read the linked issue (HTTP ' + response.status + ').');
+          const issue = await response.json();
+          if (issue.pull_request || issue.state !== 'open' || taskId(issue.title) !== id) {
+            throw new Error('The linked item must be an open issue with the same task ID.');
+          }
+          JS

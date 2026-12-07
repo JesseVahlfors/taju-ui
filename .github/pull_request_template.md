@@ -1,28 +1,21 @@
-<!--
-Thanks for contributing to lumen! Keep a PR to one idea. If this is a large
-change, an issue first saves us both time. See CONTRIBUTING.md.
--->
+<!-- Start the PR title with the task ID from the issue title, for example M0-01: Short description. -->
+Closes #
+<!-- Insert the linked task issue number on the line above. -->
 
-## What this changes
+## Summary
 
-<!-- What does this change for someone *using* lumen? -->
+<!-- Describe the changes that satisfy the issue criteria. -->
 
-## Why
+## Verification
 
-<!-- The motivation. Link the issue it closes: "Closes #123". -->
+<!-- Include commands and actual results, skipped checks and reasons, inherited failures if applicable, and the head commit for independent review. -->
 
-## How to see it work
+## Limitations and specification gaps
 
-<!--
-The program or command a reviewer can run to watch the change. For a new
-component, a small OpenUI Lang snippet that exercises it.
--->
+<!-- Identify remaining limitations, owner actions or specification gaps, or write "None". -->
 
 ## Checklist
 
-- [ ] `bun run lint` passes
-- [ ] `bun run check` passes
-- [ ] `bun test` passes (new behavior has a test)
-- [ ] `bun run build` succeeds
-- [ ] A new component documents itself (`description` + `.describe()` on every prop)
-- [ ] Security-sensitive code (`src/server/guard.ts`, `src/lib/href.ts`) — if touched, I read SECURITY.md and added the attack to `test/guard.test.ts`
+- [ ] Scope and acceptance match the linked task issue.
+- [ ] Relevant positive and negative behavior was verified.
+- [ ] Public evidence is sanitized and instantiated text has no placeholders.
