@@ -1,0 +1,57 @@
+name: Project task
+description: Define a scoped TajuUI implementation or investigation task.
+title: "M0-00: "
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: Task type
+      options:
+        - Implementation
+        - Investigation
+    validations:
+      required: true
+  - type: dropdown
+    id: deliverable
+    attributes:
+      label: Deliverable
+      options:
+        - Repository PR
+        - Private record
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Objective, scope and ownership
+      description: Include non-goals, affected areas and shared ownership boundaries.
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: Requirements and design references
+      description: Use requirement and decision IDs and links to public material.
+    validations:
+      required: true
+  - type: textarea
+    id: prerequisites
+    attributes:
+      label: Prerequisites and open decisions
+      description: Link dependencies, state the acceptance evidence they require and list any decisions blocking readiness. Write None where applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Include observable outcomes and relevant edge cases.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification
+      description: List commands or evidence for review. Keep private evidence, fixtures and paths out of the issue.
+    validations:
+      required: true

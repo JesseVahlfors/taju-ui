@@ -1,0 +1,14 @@
+# Repository setup and verification
+
+- Preserve the inherited Lumen history, [MIT license](../LICENSE) and site files in `docs/`.
+- Establish approved GitHub milestones and labels, verify the existing task links privately, and use the task and PR forms under `.github/`.
+- Keep inherited Pages, release and Dependabot version update definitions out of the active checkout. No workflow in M0-01 deploys or publishes. Any future publishing authorization covers the fork-owned identity, actual package contents, effective credentials and delivery paths.
+- Jesse verifies effective Pages source, publishing secret presence or absence by name, Actions and Dependabot settings, installed apps, main branch rules and bypasses. After the bootstrap merge, Jesse confirms that no deployment or release resulted.
+- Audit implementer, independent reviewer and coordinator identities and effective approval, merge and bypass permissions without attempting any protected operation. Keep execution supervised until credential separation and enforcement are verified. Jesse decides whether and when to require repository checks.
+- Verify new positive and refusal paths using narrowly scoped checks. Document skipped checks and enforcement still pending.
+
+## Inherited baseline
+
+At the fork baseline `68b6f20837dfa49d264e12acc41ee71418c25d0b`, a frozen install, the web build and application type-check succeeded. The original Windows run recorded 238 passing tests and 14 failures. Eleven failures concerned Windows data paths, one concerned symlink privileges, and two assumed POSIX persistence paths. The checkout formatter reported CRLF mismatches. The inherited CI runs on Ubuntu with floating Bun.
+
+Until M0-09 establishes mandatory green CI, compare against the inherited baseline under equivalent conditions. Report actual results for each PR and require that it introduces no new failures. The original Windows results can vary with checkout configuration and symlink privileges.
