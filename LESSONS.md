@@ -10,7 +10,7 @@ The initial observations come from earlier project work. Record TajuUI incidents
 | L-04 | PRs omitted task IDs | M0-01 adds the read-only task linkage check and verifies it against valid and invalid samples. |
 | L-05 | Changed behavior went untested | PR evidence is required by the template. M0-07 and M0-09 add behavior-specific checks. M0-09 reports coverage as evidence without imposing a percentage threshold. |
 | L-06 | Specification gaps appeared during review | M0-01 task and PR templates expose open decisions and gaps. |
-| L-07 | Dependency problems surfaced late | Dependency preflight is planned for M0-03. |
-| L-08 | Code broke on a supported runtime | The local and CI runtime pin is planned for M0-03. M0-09 establishes the platform matrix. |
+| L-07 | Dependency problems surfaced late | M0-03 adds `bun run deps:preflight` to contributor setup and existing CI. Frozen installation fails when a dependency change requires updating the lockfile. |
+| L-08 | Code broke on a supported runtime | M0-03 declares Bun 1.4.5 in `package.json`, pins it in CI, and checks the running version before installing dependencies. M0-09 establishes the platform matrix. |
 
 At each milestone and at project close, triage review findings and examine recurring failures, review effort, wait time, conflicts, rework and agent usage per merged task. Use the evidence to decide which safeguards need stronger enforcement.

@@ -21,9 +21,10 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: "1.4.5"
 
-      - run: bun install --frozen-lockfile
+      - name: Dependency preflight
+        run: bun run deps:preflight
 
       - name: Lint and format
         run: bun run lint

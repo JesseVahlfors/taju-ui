@@ -5,12 +5,13 @@ makes it easier to explain is usually the right one.
 
 ## Getting set up
 
-lumen needs [Bun](https://bun.sh) ≥ 1.1. There is nothing else to install.
+Use [Bun 1.4.5](https://bun.sh) for this checkout. The dependency preflight checks
+that exact version and installs dependencies from `bun.lock` in frozen mode.
 
 ```bash
-git clone https://github.com/Shinyaigeek/lumen.git
-cd lumen
-bun install
+git clone https://github.com/JesseVahlfors/taju-ui.git
+cd taju-ui
+bun run deps:preflight
 bun run build        # the server and the exporter both read ./dist at runtime
 bun run serve        # http://localhost:4123
 ```
@@ -34,8 +35,8 @@ bun test
 bun run build
 ```
 
-`bun run format` applies the formatter and every safe fix. CI runs exactly the
-four commands above, so a green local run is a green CI run.
+`bun run format` applies the formatter and every safe fix. CI runs the dependency
+preflight and the four commands above on Ubuntu.
 
 Linting is [oxlint](https://oxc.rs) (`.oxlintrc.json`) and formatting is oxfmt
 (`.oxfmtrc.json`); Markdown is left alone. Warnings fail the build, so a rule we
