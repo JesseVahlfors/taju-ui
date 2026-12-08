@@ -15,6 +15,6 @@
 - Jesse alone approves and merges. Agents submit findings. Shared owner credentials make this a procedural rule. Keep unattended task execution and correction disabled until credential separation and effective enforcement are verified and Jesse authorizes their use.
 - A merged, verified PR closes and satisfies its task. For a `private-record`, Jesse accepts evidence privately and manually closes the issue with a sanitized acceptance comment. Cancellation requires a reason, releases the slot, and never satisfies a dependency.
 - Verify acceptance criteria and relevant previous behavior, including positive and negative paths, build, lint, types and applicable tests. Check live and offline behavior, security, accessibility and documentation where affected. Escalate new product or architecture decisions to Jesse. Capability exposure requires a separate owner decision and applicable release evidence.
-- Until M0-09 establishes mandatory green CI, document inherited failures and show that the change adds none. See [the bootstrap verification record](development/setup-checklist.md#inherited-baseline).
+- Require green `Verify Ubuntu`, `Verify Windows` and `task-contract` checks before merge. Record the reason for each platform-limited skip and the complementary evidence where applicable. See [the hosted baseline](development/setup-checklist.md#hosted-ci-baseline).
 
 See [reviewer rules](development/reviewer-rules.md) for the correction limit and [LESSONS.md](LESSONS.md) for enforcement evidence.
