@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { posix, win32 } from "node:path";
 
 /**
  * Reading a data file so the agent does not have to transcribe it.
@@ -23,37 +23,118 @@ export const MAX_ROWS = 5000;
 
 export class DataError extends Error {}
 
-/**
- * The absolute path to read, or a refusal.
- *
- * Symlinks are resolved before the containment check: a link inside the
- * workspace pointing at `~/.ssh/id_rsa` must not be a way out of it.
- */
-export function resolveDataPath(cwd: string, requested: string): string {
-  const raw = (requested ?? "").trim();
-  if (!raw) throw new DataError("no path given");
-  if (raw.includes("\0")) throw new DataError("invalid path");
+type PathStyle = typeof posix;
 
-  const root = realpathSync(cwd);
-  const abs = isAbsolute(raw) ? resolve(raw) : resolve(root, raw);
+function validateWindowsPath(path: string): void {
+  const normalized = path.replaceAll("/", "\\");
+  const { root } = win32.parse(normalized);
+  const driveRoot = /^[a-z]:\\$/i.test(root);
+  const uncRoot = /^\\\\[^\\]+\\[^\\]+\\?$/.test(root);
+  if (root && !driveRoot && !uncRoot) throw new DataError("invalid Windows path");
 
-  const dot = abs.lastIndexOf(".");
-  const ext = dot >= 0 ? abs.slice(dot).toLowerCase() : "";
-  if (!READABLE.has(ext)) {
-    throw new DataError(
-      `only ${[...READABLE].join(", ")} files can be read (got "${ext || "no extension"}")`,
-    );
+  const parts = normalized.slice(driveRoot ? root.length : uncRoot ? 2 : 0).split("\\");
+  for (const [index, part] of parts.entries()) {
+    // UNC server and share names cannot be dot components.
+    if (!(uncRoot && index < 2) && (part === "" || part === "." || part === "..")) continue;
+    if (
+      /[<>:"|?*]/.test(part) ||
+      [...part].some((character) => character.charCodeAt(0) < 32) ||
+      /[. ]$/.test(part) ||
+      /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/i.test(part)
+    ) {
+      throw new DataError("invalid Windows path");
+    }
+  }
+}
+
+function requireDataExtension(paths: PathStyle, path: string): void {
+  const name = paths.basename(path);
+  const dot = name.lastIndexOf(".");
+  const extension = dot >= 0 ? name.slice(dot).toLowerCase() : "";
+  if (!READABLE.has(extension)) {
+    throw new DataError("only " + [...READABLE].join(", ") + " files can be read");
+  }
+}
+
+function containsRequestedPath(paths: PathStyle, root: string, path: string): boolean {
+  const relative = paths.relative(root, path);
+  return (
+    relative !== "" &&
+    relative !== ".." &&
+    !relative.startsWith(".." + paths.sep) &&
+    !paths.isAbsolute(relative)
+  );
+}
+
+function canonicalSpelling(paths: PathStyle, path: string): string {
+  const normalized = paths.normalize(path);
+  // A drive letter is case-insensitive even on a case-sensitive Windows volume.
+  if (paths === win32 && /^[a-z]:/i.test(normalized)) {
+    return normalized[0]!.toUpperCase() + normalized.slice(1);
+  }
+  return normalized;
+}
+
+/** Check the workspace policy before inspecting or opening a data file. */
+export function resolveDataPathPolicy(
+  cwd: string,
+  requested: string,
+  paths: PathStyle,
+  realpath: (path: string) => string,
+): string {
+  if (!requested?.trim()) throw new DataError("no path given");
+  if (requested.includes("\0")) throw new DataError("invalid path");
+  if (paths === win32) validateWindowsPath(requested);
+  requireDataExtension(paths, requested);
+
+  const workspace = paths.resolve(cwd);
+  let root: string;
+  try {
+    root = realpath(workspace);
+  } catch {
+    throw new DataError("working directory could not be resolved");
+  }
+  if (paths === win32) validateWindowsPath(root);
+  if (!paths.isAbsolute(root)) throw new DataError("invalid working directory");
+
+  const candidate = paths.resolve(root, requested);
+  if (
+    !containsRequestedPath(paths, root, candidate) &&
+    !containsRequestedPath(paths, workspace, candidate)
+  ) {
+    throw new DataError("path is outside the working directory");
   }
 
   let real: string;
   try {
-    real = realpathSync(abs);
+    real = realpath(candidate);
   } catch {
-    throw new DataError(`no such file: ${raw}`);
+    throw new DataError("no such file: " + requested);
   }
-  if (real !== root && !real.startsWith(`${root}/`)) {
+
+  if (paths === win32) validateWindowsPath(real);
+  const canonicalRoot = canonicalSpelling(paths, root);
+  const canonicalPath = canonicalSpelling(paths, real);
+  const prefix = canonicalRoot.endsWith(paths.sep)
+    ? canonicalRoot
+    : canonicalRoot + paths.sep;
+  // Native realpath gives the on-disk spelling. Keep that case to distinguish
+  // directories on Windows filesystems that support case-sensitive lookup.
+  if (
+    !paths.isAbsolute(real) ||
+    canonicalPath === canonicalRoot ||
+    !canonicalPath.startsWith(prefix)
+  ) {
     throw new DataError("path is outside the working directory");
   }
+  requireDataExtension(paths, real);
+  return real;
+}
+
+/** The absolute path to read, after checking both requested and resolved paths. */
+export function resolveDataPath(cwd: string, requested: string): string {
+  const paths = process.platform === "win32" ? win32 : posix;
+  const real = resolveDataPathPolicy(cwd, requested, paths, realpathSync.native);
   const stat = statSync(real);
   if (!stat.isFile()) throw new DataError("not a file");
   if (stat.size > MAX_BYTES) {
