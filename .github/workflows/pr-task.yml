@@ -24,23 +24,104 @@ jobs:
           const id = taskId(pr.title);
           if (!id) throw new Error('Start the PR title with its milestone task ID.');
 
-          const body = (pr.body ?? '').replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/\r\n/g, '\n');
-          const references = body.match(/\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))\s+(?:#\d+|https?:\/\/\S+|\S+\/\S+#\d+)/gi) ?? [];
-          const issueNumber = /^Closes #([1-9]\d*)[ \t]*$/m.exec(body)?.[1];
-          if (!issueNumber || references.length !== 1) {
-            throw new Error('Include one standalone Closes #<number> line for the task.');
+          // Ignore examples in HTML comments and fenced code blocks.
+          function visibleMarkdown(text) {
+            let fence;
+            return (text ?? '').replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?(?:-->|$)/g, comment => comment.replace(/[^\n]/g, '')).split('\n')
+              .map(line => {
+                const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
+                if (fence) {
+                  if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+                  return '';
+                }
+                if (!marker) return line;
+                fence = marker[1];
+                return '';
+              }).join('\n');
           }
 
-          const summary = body.split(/^## Summary[ \t]*$/mi)[1]?.split(/^#{1,2}[ \t]/m)[0];
-          if (!summary?.trim()) throw new Error('Write a nonempty PR summary.');
+          function section(body, headingName, maxLevel) {
+            const lines = body.split('\n');
+            const heading = new RegExp('^(#{2,' + maxLevel + '})[ \\t]+' + headingName + '[ \\t]*$', 'i');
+            const start = lines.findIndex(line => heading.test(line));
+            if (start === -1) return '';
+            const level = heading.exec(lines[start])[1].length;
+            const nextHeading = new RegExp('^#{1,' + level + '}[ \\t]');
+            const end = lines.findIndex((line, index) => index > start && nextHeading.test(line));
+            return lines.slice(start + 1, end === -1 ? undefined : end).join('\n');
+          }
 
-          const response = await fetch(process.env.GITHUB_API_URL +
-            '/repos/' + event.repository.full_name + '/issues/' + issueNumber, {
-            headers: { Authorization: 'Bearer ' + process.env.GH_TOKEN }
-          });
-          if (!response.ok) throw new Error('Cannot read the linked issue (HTTP ' + response.status + ').');
-          const issue = await response.json();
-          if (issue.pull_request || issue.state !== 'open' || taskId(issue.title) !== id) {
-            throw new Error('The linked item must be an open issue with the same task ID.');
+          const description = (pr.body ?? '').replace(/\r\n?/g, '\n');
+          const body = visibleMarkdown(description);
+          const visibleLines = body.split('\n');
+          const standalone = /^Closes #([1-9]\d*)[ \t]*$/;
+          const numbers = [];
+          const remaining = description.split('\n').map((line, index) => {
+            const number = standalone.exec(line)?.[1];
+            if (!number || visibleLines[index] !== line) return line;
+            const separate = adjacent => !adjacent?.trim() || standalone.test(adjacent);
+            if (!separate(visibleLines[index - 1]) || !separate(visibleLines[index + 1])) return line;
+            numbers.push(number);
+            return '';
+          }).join('\n');
+
+          // Scan the whole remainder, including examples and negations. Normalize
+          // common formatting conservatively, without relying on GitHub's parser.
+          function hasPotentialDirective(text) {
+            const normalized = text
+              .replace(/&#(x[0-9a-f]{1,6}|\d{1,7});/gi, (entity, value) => {
+                const code = value[0].toLowerCase() === 'x'
+                  ? Number.parseInt(value.slice(1), 16) : Number(value);
+                return code <= 127 || code === 160 ? String.fromCharCode(code) : entity;
+              })
+              .replace(/&(?:num|colon|nbsp|Tab|NewLine);/gi, entity =>
+                ({ '&num;': '#', '&colon;': ':' })[entity.toLowerCase()] ?? ' ')
+              .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\n)]*)\)/gi, (link, label, url) =>
+                /^\s*(?:#\d|[\w.-]+\/[\w.-]+#\d)/.test(label) ||
+                /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))\b/i.test(label)
+                  ? label : url)
+              .replace(/\[([^\]\n]+)\]\[[^\]\n]*\]/g, '$1')
+              .replace(/<\/?[a-z][\w-]*(?:[ \t][^>\n]*)?[ \t]*\/?>/gi, '')
+              .replace(/[\x60*_~\\]/g, '');
+            return /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))\b[\s:()[\]<>|,.-]+(?:#\d|https?:\/\/|[\w.-]+\/[\w.-]+#\d)/i.test(normalized);
+          }
+
+          if (!numbers.length || new Set(numbers).size !== numbers.length ||
+              hasPotentialDirective(remaining) ||
+              hasPotentialDirective(remaining.replace(/<!--[\s\S]*?(?:-->|$)/g, ''))) {
+            throw new Error('Use distinct standalone Closes #<number> lines, with the task first. Rewrite other closing phrases as ordinary issue references.');
+          }
+
+          if (numbers.length > 10) throw new Error('GitHub allows at most ten linked issues per PR.');
+          if (!section(body, 'Summary', 2).trim()) throw new Error('Write a nonempty PR summary.');
+
+          async function readIssue(number) {
+            const response = await fetch(process.env.GITHUB_API_URL +
+              '/repos/' + event.repository.full_name + '/issues/' + number, {
+              headers: { Authorization: 'Bearer ' + process.env.GH_TOKEN }
+            });
+            if (!response.ok) throw new Error('Cannot read linked issue #' + number + ' (HTTP ' + response.status + ').');
+            return response.json();
+          }
+
+          const hasLabel = (issue, name) => issue.labels?.some(label => label.name === name);
+          const [primary, ...findings] = numbers;
+          const task = await readIssue(primary);
+          if (task.pull_request || task.state !== 'open' || taskId(task.title) !== id || hasLabel(task, 'review-finding')) {
+            throw new Error('The first closing reference must be an open task issue with the same task ID.');
+          }
+
+          if (findings.length && !hasLabel(task, 'authorized')) {
+            throw new Error('Only an authorized task can close review findings.');
+          }
+          const criteria = section(visibleMarkdown(task.body), 'Acceptance criteria', 3);
+          const incorporated = new Set(Array.from(criteria.matchAll(
+            /^- \[[ xX]\] Incorporates review finding #([1-9]\d*)[ \t]*$/gm), match => match[1]));
+          for (const number of findings) {
+            if (!incorporated.has(number)) throw new Error('Review finding #' + number + ' is not incorporated into task acceptance criteria.');
+            const finding = await readIssue(number);
+            if (finding.pull_request || finding.state !== 'open' || !hasLabel(finding, 'review-finding') || taskId(finding.title)) {
+              throw new Error('Additional closing target #' + number + ' must be an open review-finding issue.');
+            }
           }
           JS
