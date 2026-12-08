@@ -86,7 +86,8 @@ function boundaryFixture() {
 async function expectDataRefusal(dir: string, requested: string, reason: RegExp) {
   const app = createServer({ host: "127.0.0.1", port: 0, statePath: null, cwd: dir });
   try {
-    const response = await fetch(app.url + "/api/data?path=" + encodeURIComponent(requested));
+    const url = app.url + "/api/data?path=" + encodeURIComponent(requested);
+    const response = await fetch(url);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       ok: false,
