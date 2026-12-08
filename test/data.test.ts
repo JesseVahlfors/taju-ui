@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { DataError, parseDelimited, readData, resolveDataPath } from "../src/server/data";
+import { join, posix, win32 } from "node:path";
+import {
+  DataError,
+  parseDelimited,
+  readData,
+  resolveDataPath,
+  resolveDataPathPolicy,
+} from "../src/server/data";
 import { createServer } from "../src/server/app";
 
 const dirs: string[] = [];
@@ -43,28 +49,165 @@ describe("parseDelimited", () => {
   });
 });
 
+describe("resolveDataPathPolicy", () => {
+  test("refuses paths outside the workspace before resolving the requested file", () => {
+    const root = "/work/project";
+    const lookup = mock((path: string) => path);
+    for (const path of [
+      "../other/sample.csv",
+      "/work/project-next/sample.csv",
+      "/work/Project/sample.csv",
+    ]) {
+      expect(() => resolveDataPathPolicy(root, path, posix, lookup)).toThrow(
+        /outside the working directory/,
+      );
+    }
+    expect(lookup.mock.calls).toEqual([[root], [root], [root]]);
+  });
+
+  test("refuses a requested path without an approved extension before looking it up", () => {
+    const lookup = mock((path: string) => path);
+    expect(() =>
+      resolveDataPathPolicy("/work/project", "reports.csv/notes", posix, lookup),
+    ).toThrow(/only .* files/);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  test("checks the resolved target of a symlink or directory junction", () => {
+    const root = "/work/project";
+    const lookup = (path: string) =>
+      path === root ? root : "/work/project-next/sample.csv";
+    expect(() => resolveDataPathPolicy(root, "sample.csv", posix, lookup)).toThrow(
+      /outside the working directory/,
+    );
+
+    const windowsRoot = "C:\\Work\\Project";
+    const windowsLookup = (path: string) =>
+      path === windowsRoot ? windowsRoot : "C:\\Work\\Project-next\\reports\\sample.csv";
+    expect(() =>
+      resolveDataPathPolicy(windowsRoot, "reports/sample.csv", win32, windowsLookup),
+    ).toThrow(/outside the working directory/);
+  });
+
+  test("requires an approved extension on the resolved target too", () => {
+    const root = "/work/project";
+    const lookup = (path: string) => (path === root ? root : root + "/reports/notes.txt");
+    expect(() => resolveDataPathPolicy(root, "sample.csv", posix, lookup)).toThrow(
+      /only .* files/,
+    );
+  });
+
+  test("accepts an in-workspace target with its own approved extension", () => {
+    const root = "/work/project";
+    const target = root + "/reports/sample.json";
+    const lookup = (path: string) => (path === root ? root : target);
+    expect(resolveDataPathPolicy(root, "sample.csv", posix, lookup)).toBe(target);
+  });
+
+  test("keeps absolute workspace paths usable when the configured root has an alias", () => {
+    const root = "/work/project";
+    const alias = "/work/current";
+    const target = root + "/reports/sample.csv";
+    const lookup = (path: string) => (path === alias ? root : target);
+    expect(resolveDataPathPolicy(alias, alias + "/reports/sample.csv", posix, lookup)).toBe(
+      target,
+    );
+  });
+
+  test("accepts Windows separators and requested casing with a matching canonical target", () => {
+    const root = "C:\\Work\\Project";
+    const target = "c:\\Work\\Project\\reports\\Sample.CSV";
+    const lookup = (path: string) => (path === root ? root : target);
+    expect(
+      resolveDataPathPolicy(root, "c:/work/PROJECT/reports\\sample.csv", win32, lookup),
+    ).toBe(target);
+    expect(resolveDataPathPolicy(root, "reports\\sample.csv", win32, lookup)).toBe(target);
+  });
+
+  test("retains Windows canonical component casing in the containment decision", () => {
+    const root = "C:\\Work\\Project";
+    const lookup = (path: string) =>
+      path === root ? root : "C:\\Work\\project\\sample.csv";
+    expect(() => resolveDataPathPolicy(root, "sample.csv", win32, lookup)).toThrow(
+      /outside the working directory/,
+    );
+  });
+
+  test("rejects Windows volume and share mismatches before resolving the requested file", () => {
+    const driveRoot = "C:\\Work\\Project";
+    const shareRoot = "\\\\files\\team\\project";
+    const lookup = mock((path: string) => path);
+
+    expect(() =>
+      resolveDataPathPolicy(driveRoot, "D:\\Work\\Project\\sample.csv", win32, lookup),
+    ).toThrow(/outside the working directory/);
+    expect(() =>
+      resolveDataPathPolicy(
+        shareRoot,
+        "\\\\files\\other\\project\\sample.csv",
+        win32,
+        lookup,
+      ),
+    ).toThrow(/outside the working directory/);
+    expect(lookup.mock.calls).toEqual([[driveRoot], [shareRoot]]);
+  });
+
+  test("accepts fully qualified Windows paths on the same UNC share", () => {
+    const root = "\\\\files\\team\\project";
+    const target = root + "\\reports\\sample.csv";
+    const lookup = (path: string) => (path === root ? root : target);
+    expect(
+      resolveDataPathPolicy(root, "//files/team/project/reports/sample.csv", win32, lookup),
+    ).toBe(target);
+  });
+
+  test("refuses ambiguous Windows names before filesystem lookup", () => {
+    const lookup = mock((path: string) => path);
+    for (const name of [
+      "C:sample.csv",
+      "\\reports\\sample.csv",
+      "\\\\?\\C:\\Work\\Project\\sample.csv",
+      "sample.csv:metadata",
+      "reports.\\sample.csv",
+      "sample.csv ",
+      "CON.csv",
+    ]) {
+      expect(() => resolveDataPathPolicy("C:\\Work\\Project", name, win32, lookup)).toThrow(
+        /invalid Windows path/,
+      );
+    }
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  test("fails closed when the resolver cannot identify the root or target", () => {
+    const root = "/work/project";
+    const unavailable = () => {
+      throw new Error("lookup unavailable");
+    };
+    expect(() => resolveDataPathPolicy(root, "sample.csv", posix, unavailable)).toThrow(
+      DataError,
+    );
+    const lookup = (path: string) => (path === root ? root : unavailable());
+    expect(() => resolveDataPathPolicy(root, "sample.csv", posix, lookup)).toThrow(
+      /no such file/,
+    );
+  });
+});
+
 describe("resolveDataPath", () => {
   test("resolves a relative path inside the workspace", () => {
     const dir = workspace();
-    writeFileSync(join(dir, "bench.csv"), "a\n1\n");
-    expect(resolveDataPath(dir, "bench.csv")).toEndWith("/bench.csv");
-    expect(resolveDataPath(dir, "./bench.csv")).toEndWith("/bench.csv");
-  });
-
-  test("refuses to climb out of the workspace", () => {
-    const dir = workspace();
-    expect(() => resolveDataPath(dir, "../secrets.csv")).toThrow(DataError);
-    expect(() => resolveDataPath(dir, "/etc/passwd")).toThrow(/only .* files/);
-  });
-
-  // A link inside the workspace pointing outside it is the interesting case:
-  // containment has to be checked after the link is followed, not before.
-  test("refuses a symlink that escapes the workspace", () => {
-    const dir = workspace();
-    const outside = workspace();
-    writeFileSync(join(outside, "secret.csv"), "a\n1\n");
-    symlinkSync(join(outside, "secret.csv"), join(dir, "link.csv"));
-    expect(() => resolveDataPath(dir, "link.csv")).toThrow(/outside the working directory/);
+    mkdirSync(join(dir, "Reports"));
+    const file = join(dir, "Reports", "Sample.CSV");
+    writeFileSync(file, "a\n1\n");
+    const expected = realpathSync.native(file);
+    expect(resolveDataPath(dir, "Reports/Sample.CSV")).toBe(expected);
+    expect(resolveDataPath(dir, "./Reports/Sample.CSV")).toBe(expected);
+    expect(resolveDataPath(dir, file)).toBe(expected);
+    if (process.platform === "win32") {
+      expect(resolveDataPath(dir, "reports\\sample.csv")).toBe(expected);
+      expect(resolveDataPath(dir, file.toLowerCase())).toBe(expected);
+    }
   });
 
   test("reads only data extensions", () => {
@@ -150,24 +293,34 @@ describe("readData", () => {
 });
 
 describe("/api/data", () => {
-  test("serves the rows a Table(src:) asks for, and refuses the rest", async () => {
+  test("serves nested data requested by Table and reports missing input", async () => {
     const dir = workspace();
-    writeFileSync(join(dir, "bench.csv"), "name,ms\nparse,12\n");
-    const app = createServer({ port: 0, statePath: null, cwd: dir });
+    mkdirSync(join(dir, "reports"));
+    const file = join(dir, "reports", "run sample.csv");
+    writeFileSync(file, "name,ms\nparse,12\n");
+    const app = createServer({ host: "127.0.0.1", port: 0, statePath: null, cwd: dir });
     try {
       const get = async (path: string) => {
         const res = await fetch(`${app.url}/api/data?path=${encodeURIComponent(path)}`);
         return { status: res.status, body: (await res.json()) as any };
       };
 
-      const ok = await get("bench.csv");
-      expect(ok.status).toBe(200);
-      expect(ok.body).toMatchObject({ ok: true, columns: ["name", "ms"] });
-      expect(ok.body.rows).toEqual([["parse", 12]]);
+      const paths = ["reports/run sample.csv", file];
+      if (process.platform === "win32") paths.push("reports\\run sample.csv");
+      for (const path of paths) {
+        const ok = await get(path);
+        expect(ok.status).toBe(200);
+        expect(ok.body).toEqual({
+          ok: true,
+          columns: ["name", "ms"],
+          rows: [["parse", 12]],
+          truncated: false,
+          path: realpathSync.native(file),
+        });
+      }
 
-      // A refusal is a 400 with a reason, never a 500 or a silent empty table.
-      for (const bad of ["../escape.csv", "/etc/passwd", "ghost.csv", ""]) {
-        const res = await get(bad);
+      for (const missing of ["reports/ghost.csv", ""]) {
+        const res = await get(missing);
         expect(res.status).toBe(400);
         expect(res.body.ok).toBe(false);
         expect(res.body.error.length).toBeGreaterThan(0);
