@@ -39,3 +39,13 @@ jobs:
       # breaks is a lumen that cannot serve or export.
       - name: Build the web bundle
         run: bun run build
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install Chromium headless shell and OS dependencies
+        run: node ./node_modules/@playwright/test/cli.js install --with-deps --only-shell chromium
+
+      - name: Browser regression tests
+        run: bun run test:browser
