@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { createServer } from "../src/server/app";
 import { load, resolveStatePath } from "../src/server/persist";
 
@@ -29,34 +29,37 @@ describe("resolveStatePath", () => {
   };
 
   test("an explicit value always wins, including null for in-memory", () => {
-    withEnv("/from/env.json", () => {
+    const explicit = join(tmpdir(), "explicit.json");
+    withEnv(join(tmpdir(), "from-env.json"), () => {
       expect(resolveStatePath(null)).toBeNull();
-      expect(resolveStatePath("/explicit.json")).toBe("/explicit.json");
+      expect(resolveStatePath(explicit)).toBe(explicit);
     });
   });
 
   test("TAJU_STATE takes a path, or switches persistence off", () => {
-    withEnv("/tmp/x.json", () => expect(resolveStatePath()).toBe("/tmp/x.json"));
+    const path = join(tmpdir(), "x.json");
+    withEnv(path, () => expect(resolveStatePath()).toBe(path));
     for (const off of ["0", "off", "none"]) {
       withEnv(off, () => expect(resolveStatePath()).toBeNull());
     }
   });
 
   test("the default lives under the home directory", () => {
-    withEnv(undefined, () => expect(resolveStatePath()).toMatch(/\.tajuui\/state\.json$/));
+    withEnv(undefined, () => {
+      expect(resolveStatePath()).toBe(join(homedir(), ".tajuui", "state.json"));
+    });
   });
 });
 
 describe("load", () => {
   test("a missing or unreadable file is a fresh start, not a crash", () => {
     expect(load(null)).toBeNull();
-    expect(load("/definitely/not/here.json")).toBeNull();
+    expect(load(statePath())).toBeNull();
   });
 
   test("a corrupt or foreign snapshot is discarded rather than half-restored", () => {
     const path = statePath();
-    const dir = path.replace(/\/state\.json$/, "");
-    require("node:fs").mkdirSync(dir, { recursive: true });
+    mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{ not json");
     expect(load(path)).toBeNull();
     writeFileSync(path, JSON.stringify({ version: 99, canvases: [] }));
