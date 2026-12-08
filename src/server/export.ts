@@ -14,11 +14,15 @@ import type { RenderDoc } from "./app";
 export type ExportFormat = "html" | "oui";
 
 /**
- * `</script>` inside the bundle would close the tag we are inlining into. It
- * can only legally occur inside a string, template, regex or comment, in all of
- * which `<\/script>` is an equivalent spelling.
+ * Keep closing tags in the built bundle's literal text inside the script.
+ * Escaping the slash preserves its value in JavaScript strings.
  */
-const escapeScript = (js: string): string => js.replaceAll("</script", "<\\/script");
+const escapeScript = (js: string): string =>
+  js.replace(/<\/script(?=[\t\n\f\r />])/gi, (tag) => "<\\/" + tag.slice(2));
+
+/** Escape the opening angle bracket using CSS syntax, preserving string values. */
+const escapeStyle = (css: string): string =>
+  css.replace(/<\/style(?=[\t\n\f\r />])/gi, (tag) => "\\3c " + tag.slice(1));
 
 /** Keep `<` out of the embedded JSON so it can never start a tag either. */
 const embedJson = (value: unknown): string =>
@@ -43,25 +47,27 @@ export function buildStandaloneHtml(
   const asset = (rel: string) =>
     readFileSync(`${distDir}/${rel.replace(/^\.?\//, "")}`, "utf8");
 
-  let html = shell.replace(
-    /<script[^>]*src="([^"]+)"[^>]*><\/script>/,
-    (_m, src: string) => `<script type="module">\n${escapeScript(asset(src))}\n</script>`,
-  );
-  html = html.replace(
-    /<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/,
-    (_m, href: string) => `<style>\n${asset(href)}\n</style>`,
-  );
-
   const title = doc.title || canvasTitle;
-  html = html.replace(
-    /<title>[^<]*<\/title>/,
-    `<title>${escapeHtml(title)} · TajuUI</title>`,
-  );
-
-  // The app boots into read-only export mode when it finds this.
-  return html.replace(
-    "<body>",
-    `<body>\n<script>window.__TAJU_DOC__ = ${embedJson({ ui: doc.ui, title })};</script>`,
+  return (
+    shell
+      .replace(
+        /<title>[^<]*<\/title>/,
+        () => `<title>${escapeHtml(title)} · TajuUI</title>`,
+      )
+      // The app boots into read-only export mode when it finds this.
+      .replace(
+        "<body>",
+        () =>
+          `<body>\n<script>window.__TAJU_DOC__ = ${embedJson({ ui: doc.ui, title })};</script>`,
+      )
+      // Replace both asset references in one pass so inlined content is never rescanned.
+      .replace(
+        /<script[^>]*src="([^"]+)"[^>]*><\/script>|<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g,
+        (_match, src: string | undefined, href: string) =>
+          src
+            ? `<script type="module">\n${escapeScript(asset(src))}\n</script>`
+            : `<style>\n${escapeStyle(asset(href))}\n</style>`,
+      )
   );
 }
 
