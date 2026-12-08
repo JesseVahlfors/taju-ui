@@ -1,33 +1,35 @@
 #!/usr/bin/env bun
-import { createServer, openBrowser } from "../server/app";
+import { createServer, DEFAULT_PORT, openBrowser } from "../server/app";
 import { guide } from "../lib/library";
 import { runMcp } from "../mcp/mcp";
 import { CLIENT_IDS, runSetup, setupReport, type ClientId } from "./setup";
 
-const HELP = `lumen — a live canvas for agent-described rich UI
+const HELP = `TajuUI — From information to understanding.
 
 Usage:
-  lumen setup [--user] [--client <c>] [--port <n>] [--host <h>] [--dry-run]
-                                         Register lumen with your agent's client so it starts automatically
+  taju setup [--user] [--client <c>] [--port <n>] [--host <h>] [--dry-run]
+                                         Register TajuUI with your agent's client so it starts automatically
                                          (--client: claude|cursor|windsurf|vscode|gemini|zed|codex)
-  lumen serve [--port <n>] [--host <h>] [--no-open]   Start the web UI server (for CLI-driven rendering)
-  lumen mcp   [--port <n>] [--host <h>]               Run as an MCP server over stdio (for coding agents)
-  lumen render <file|-> [--title <t>] [--canvas <id>]   Send an OpenUI Lang doc ('-' = stdin)
-  lumen patch  <file|-> [--canvas <id>] [--title <t>]   Update only the statements the fragment names
-  lumen canvases                         List open canvases (browser tabs)
-  lumen fork <from> [--to <id>] [--title <t>]   Branch a canvas into a new one
-  lumen export [canvas] [--format html|oui] [--out <file>]   Save a canvas (standalone HTML, or its source)
-  lumen clear [--canvas <id>]            Clear a canvas's view (default 'main')
-  lumen prompt                           Print the OpenUI Lang guide + component catalog
-  lumen help                             Show this help
+  taju serve [--port <n>] [--host <h>] [--no-open]   Start the web UI server (for CLI-driven rendering)
+  taju mcp   [--port <n>] [--host <h>]               Run as an MCP server over stdio (for coding agents)
+  taju render <file|-> [--title <t>] [--canvas <id>]   Send an OpenUI Lang doc ('-' = stdin)
+  taju patch  <file|-> [--canvas <id>] [--title <t>]   Update only the statements the fragment names
+  taju canvases                         List open canvases (browser tabs)
+  taju fork <from> [--to <id>] [--title <t>]   Branch a canvas into a new one
+  taju export [canvas] [--format html|oui] [--out <file>]   Save a canvas (standalone HTML, or its source)
+  taju clear [--canvas <id>]            Clear a canvas's view (default 'main')
+  taju prompt                           Print the OpenUI Lang guide + component catalog
+  taju help                             Show this help
 
 Env:
-  LUMEN_PORT   Port to bind / target (default 4123)
-  LUMEN_HOST   Address to bind (default localhost). '0.0.0.0' serves every
+  TAJU_PORT   Port to bind / target (default ${DEFAULT_PORT})
+  TAJU_HOST   Address to bind (default localhost). '0.0.0.0' serves every
                interface so another device can open the canvas — anyone who can
                reach the port can then read and render to it.
-  LUMEN_OPEN   '0' to never auto-open a browser, '1' to force it
-  LUMEN_STATE  Where to persist canvases (default ~/.lumen/state.json; '0' disables)
+  TAJU_OPEN   '0' to never auto-open a browser, '1' to force it
+  TAJU_STATE  Where to persist canvases (default ~/.tajuui/state.json; '0' disables)
+  TAJU_EDITOR Which editor opens file links ('none' disables links)
+  TAJU_ALLOWED_HOSTS  Comma-separated extra hostnames to accept
 `;
 
 function flag(args: string[], name: string): string | undefined {
@@ -39,7 +41,7 @@ function has(args: string[], name: string): boolean {
 }
 
 function port(args: string[]): number {
-  return Number(flag(args, "--port") ?? process.env.LUMEN_PORT ?? 4123);
+  return Number(flag(args, "--port") ?? process.env.TAJU_PORT ?? DEFAULT_PORT);
 }
 function baseUrl(args: string[]): string {
   return flag(args, "--url") ?? `http://localhost:${port(args)}`;
@@ -52,8 +54,8 @@ function tryCreateServer(opts: Parameters<typeof createServer>[0]) {
   } catch (e) {
     if ((e as { code?: string }).code === "EADDRINUSE") {
       console.error(
-        `[lumen] port ${opts?.port ?? 4123} is already in use — probably another lumen. ` +
-          `Pick a different one with --port or LUMEN_PORT.`,
+        `[taju] port ${opts?.port ?? DEFAULT_PORT} is already in use — probably another TajuUI instance. ` +
+          `Pick a different one with --port or TAJU_PORT.`,
       );
       process.exit(1);
     }
@@ -72,7 +74,7 @@ async function main() {
         const client = (flag(args, "--client") ?? "claude") as ClientId;
         if (!CLIENT_IDS.includes(client)) {
           console.error(
-            `[lumen] unknown --client "${client}" — try one of ${CLIENT_IDS.join(", ")}`,
+            `[taju] unknown --client "${client}" — try one of ${CLIENT_IDS.join(", ")}`,
           );
           process.exit(1);
         }
@@ -80,12 +82,12 @@ async function main() {
           scope,
           client,
           port: port(args),
-          host: flag(args, "--host") ?? process.env.LUMEN_HOST,
+          host: flag(args, "--host") ?? process.env.TAJU_HOST,
           dryRun,
         });
         console.error(setupReport(result, dryRun));
       } catch (e) {
-        console.error(`[lumen] ${(e as Error).message}`);
+        console.error(`[taju] ${(e as Error).message}`);
         process.exit(1);
       }
       break;
@@ -93,16 +95,16 @@ async function main() {
 
     case "serve": {
       const app = tryCreateServer({ port: port(args), host: flag(args, "--host") });
-      console.error(`[lumen] serving at ${app.url}`);
-      for (const u of app.lan) console.error(`[lumen] also reachable at ${u}`);
+      console.error(`[taju] serving at ${app.url}`);
+      for (const u of app.lan) console.error(`[taju] also reachable at ${u}`);
       if (app.lan.length) {
         console.error(
-          `[lumen] bound to every interface — anyone who can reach this port can read ` +
+          `[taju] bound to every interface — anyone who can reach this port can read ` +
             `your canvases and render to them. Keep it to trusted networks.`,
         );
       }
-      console.error(`[lumen] point 'lumen render' or your agent's MCP client here.`);
-      if (!has(args, "--no-open") && process.env.LUMEN_OPEN !== "0") {
+      console.error(`[taju] point 'taju render' or your agent's MCP client here.`);
+      if (!has(args, "--no-open") && process.env.TAJU_OPEN !== "0") {
         openBrowser(app.url);
       }
       // Bun.serve keeps the process alive.
@@ -117,7 +119,7 @@ async function main() {
     case "render": {
       const src = args[0];
       if (!src) {
-        console.error("Usage: lumen render <file|->");
+        console.error("Usage: taju render <file|->");
         process.exit(1);
       }
       const ui = src === "-" ? await Bun.stdin.text() : await Bun.file(src).text();
@@ -133,17 +135,17 @@ async function main() {
         const data: any = await res.json();
         if (data.ok) {
           console.error(
-            `[lumen] rendered (seq ${data.seq}) on canvas "${data.canvas}" at ${data.url}`,
+            `[taju] rendered (seq ${data.seq}) on canvas "${data.canvas}" at ${data.url}`,
           );
-          for (const w of data.warnings ?? []) console.error(`[lumen] warning: ${w}`);
+          for (const w of data.warnings ?? []) console.error(`[taju] warning: ${w}`);
         } else {
-          console.error(`[lumen] error: ${data.error}`);
-          for (const w of data.warnings ?? []) console.error(`[lumen] warning: ${w}`);
+          console.error(`[taju] error: ${data.error}`);
+          for (const w of data.warnings ?? []) console.error(`[taju] warning: ${w}`);
           process.exit(1);
         }
       } catch {
         console.error(
-          `[lumen] could not reach ${url}. Start it first with 'lumen serve' (or run the MCP server).`,
+          `[taju] could not reach ${url}. Start it first with 'taju serve' (or run the MCP server).`,
         );
         process.exit(1);
       }
@@ -153,7 +155,7 @@ async function main() {
     case "patch": {
       const src = args[0];
       if (!src) {
-        console.error("Usage: lumen patch <file|->");
+        console.error("Usage: taju patch <file|->");
         process.exit(1);
       }
       const ui = src === "-" ? await Bun.stdin.text() : await Bun.file(src).text();
@@ -177,15 +179,15 @@ async function main() {
             .filter(Boolean)
             .join("; ");
           console.error(
-            `[lumen] patched canvas "${data.canvas}" (seq ${data.seq}) — ${changed || "nothing matched"}`,
+            `[taju] patched canvas "${data.canvas}" (seq ${data.seq}) — ${changed || "nothing matched"}`,
           );
-          for (const w of data.warnings ?? []) console.error(`[lumen] warning: ${w}`);
+          for (const w of data.warnings ?? []) console.error(`[taju] warning: ${w}`);
         } else {
-          console.error(`[lumen] error: ${data.error}`);
+          console.error(`[taju] error: ${data.error}`);
           process.exit(1);
         }
       } catch {
-        console.error(`[lumen] could not reach ${url}.`);
+        console.error(`[taju] could not reach ${url}.`);
         process.exit(1);
       }
       break;
@@ -201,13 +203,13 @@ async function main() {
         );
         if (!res.ok) {
           const body = (await res.json().catch(() => ({}))) as { error?: string };
-          console.error(`[lumen] ${body.error ?? `export failed (${res.status})`}`);
+          console.error(`[taju] ${body.error ?? `export failed (${res.status})`}`);
           process.exit(1);
         }
         await Bun.write(out, await res.text());
-        console.error(`[lumen] wrote ${out}`);
+        console.error(`[taju] wrote ${out}`);
       } catch {
-        console.error("[lumen] could not reach the server.");
+        console.error("[taju] could not reach the server.");
         process.exit(1);
       }
       break;
@@ -220,9 +222,9 @@ async function main() {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ canvas: flag(args, "--canvas") ?? null }),
         });
-        console.error("[lumen] cleared");
+        console.error("[taju] cleared");
       } catch {
-        console.error("[lumen] could not reach the server.");
+        console.error("[taju] could not reach the server.");
         process.exit(1);
       }
       break;
@@ -233,14 +235,14 @@ async function main() {
         const res = await fetch(`${baseUrl(args)}/api/state`);
         const data: any = await res.json();
         const list = data.canvases ?? [];
-        if (!list.length) console.error("[lumen] no canvases yet");
+        if (!list.length) console.error("[taju] no canvases yet");
         for (const c of list) {
           const from = c.forkedFrom ? ` ⑂${c.forkedFrom}` : "";
           const cur = c.current ? `seq ${c.current.seq}` : "empty";
           console.log(`${c.id}\t${c.title}${from}\t${cur}`);
         }
       } catch {
-        console.error("[lumen] could not reach the server.");
+        console.error("[taju] could not reach the server.");
         process.exit(1);
       }
       break;
@@ -249,7 +251,7 @@ async function main() {
     case "fork": {
       const from = args.find((a) => !a.startsWith("--"));
       if (!from) {
-        console.error("Usage: lumen fork <from> [--to <id>] [--title <t>]");
+        console.error("Usage: taju fork <from> [--to <id>] [--title <t>]");
         process.exit(1);
       }
       try {
@@ -263,13 +265,13 @@ async function main() {
           }),
         });
         const data: any = await res.json();
-        if (data.ok) console.error(`[lumen] forked "${from}" → "${data.canvas}"`);
+        if (data.ok) console.error(`[taju] forked "${from}" → "${data.canvas}"`);
         else {
-          console.error(`[lumen] error: ${data.error}`);
+          console.error(`[taju] error: ${data.error}`);
           process.exit(1);
         }
       } catch {
-        console.error("[lumen] could not reach the server.");
+        console.error("[taju] could not reach the server.");
         process.exit(1);
       }
       break;

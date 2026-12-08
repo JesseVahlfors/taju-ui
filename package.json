@@ -1,7 +1,8 @@
 {
-  "name": "@shinyaigeek/lumen",
+  "name": "taju-ui",
   "version": "0.1.1",
-  "description": "A local web canvas that lets a coding agent describe rich UI (OpenUI Lang) and see it rendered live on localhost. Ships an MCP server + CLI.",
+  "private": true,
+  "description": "TajuUI: From information to understanding. A local OpenUI Lang canvas with a CLI and MCP server.",
   "keywords": [
     "bun",
     "canvas",
@@ -11,18 +12,18 @@
     "openui",
     "ui"
   ],
-  "homepage": "https://github.com/Shinyaigeek/lumen#readme",
+  "homepage": "https://github.com/JesseVahlfors/taju-ui#readme",
   "bugs": {
-    "url": "https://github.com/Shinyaigeek/lumen/issues"
+    "url": "https://github.com/JesseVahlfors/taju-ui/issues"
   },
   "license": "MIT",
   "author": "Shinyaigeek",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Shinyaigeek/lumen.git"
+    "url": "git+https://github.com/JesseVahlfors/taju-ui.git"
   },
   "bin": {
-    "lumen": "src/cli/lumen.ts"
+    "taju": "src/cli/taju.ts"
   },
   "files": [
     "src",
@@ -30,17 +31,13 @@
     "tsconfig.json"
   ],
   "type": "module",
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  },
   "scripts": {
     "deps:preflight": "bun scripts/check-bun.ts && bun install --frozen-lockfile",
     "build": "vite build",
     "dev": "vite",
-    "serve": "bun src/cli/lumen.ts serve",
-    "mcp": "bun src/cli/lumen.ts mcp",
-    "prompt": "bun src/cli/lumen.ts prompt",
+    "serve": "bun src/cli/taju.ts serve",
+    "mcp": "bun src/cli/taju.ts mcp",
+    "prompt": "bun src/cli/taju.ts prompt",
     "check": "tsc --noEmit",
     "lint": "oxlint --deny-warnings && oxfmt --check",
     "format": "oxfmt && oxlint --fix",

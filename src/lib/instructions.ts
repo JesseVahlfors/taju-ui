@@ -1,11 +1,11 @@
 /**
  * The `instructions` an MCP server hands its client at connect time. Claude Code
- * folds them into the system prompt, so they are the one place lumen can bias
+ * folds them into the system prompt, so they are the one place TajuUI can bias
  * the agent *before* it decides how to answer.
  *
  * That budget is permanent — it costs tokens on every turn of every session. So
  * this stays a policy ("when to render"), not a manual. The manual is
- * `get_ui_guide` (14k chars) and the skill `lumen setup` installs, both of which
+ * `get_ui_guide` (14k chars) and the skill `taju setup` installs, both of which
  * the agent reads only when it is about to render.
  */
 
@@ -24,7 +24,7 @@ const WHEN_TO_RENDER = [
 
 export function serverInstructions(opts: { url: string }): string {
   const parts = [
-    `lumen gives you a live view in the human's browser at ${opts.url}. Prefer showing ` +
+    `TajuUI gives you a live view in the human's browser at ${opts.url}. Prefer showing ` +
       "over telling: when an answer has structure, render it with render_ui instead of " +
       "flattening it into terminal prose. Do this on your own initiative — the human " +
       "should not have to ask for a view.",
@@ -41,7 +41,7 @@ export function serverInstructions(opts: { url: string }): string {
       "continue without it.",
     "Call get_ui_guide before your first render_ui: it has the OpenUI Lang syntax and " +
       "the full component list. After a render the human can comment on any part — or on " +
-      "a passage inside one — and answer any Form/Choice; lumen batches it into one " +
+      "a passage inside one — and answer any Form/Choice; TajuUI batches it into one " +
       "feedback message they paste back, naming each part by its statement id and quoting " +
       "any passage on a `selected:` line. Address it, then render again.",
   ];

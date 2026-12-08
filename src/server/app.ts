@@ -67,7 +67,7 @@ export function isWildcardHost(host: string): boolean {
 
 /**
  * The URL to hand out. `0.0.0.0` is a bind address, not a destination — pasting
- * `http://0.0.0.0:4123` into a browser is undefined at best and fails outright
+ * `http://0.0.0.0:4130` into a browser is undefined at best and fails outright
  * on macOS and Windows. A wildcard bind is always reachable on loopback too, so
  * that is the address we name; `lanUrls` covers the other machines.
  */
@@ -94,8 +94,10 @@ export function lanUrls(host: string, port: number): string[] {
   return urls;
 }
 
+export const DEFAULT_PORT = 4130;
+
 // All logs go to stderr so stdout stays clean for the MCP stdio transport.
-export const logInfo = (...a: unknown[]) => console.error("[lumen]", ...a);
+export const logInfo = (...a: unknown[]) => console.error("[taju]", ...a);
 
 export interface LumenServer {
   /** A URL that connects from this machine — never the wildcard bind address. */
@@ -149,13 +151,13 @@ export function createServer(
     port?: number;
     host?: string;
     statePath?: string | null;
-    /** Root for `Table(src:)` reads; defaults to where lumen was started. */
+    /** Root for `Table(src:)` reads; defaults to where TajuUI was started. */
     cwd?: string;
   } = {},
 ): LumenServer {
-  // `LUMEN_HOST` is how the MCP-spawned server gets one: the agent's client
-  // starts lumen from a config file, where there is no command line to pass.
-  const host = opts.host ?? process.env.LUMEN_HOST ?? "localhost";
+  // `TAJU_HOST` is how the MCP-spawned server gets one: the agent's client
+  // starts TajuUI from a config file, where there is no command line to pass.
+  const host = opts.host ?? process.env.TAJU_HOST ?? "localhost";
   // Canvases in insertion order — this is the browser's tab order.
   const canvases = new Map<string, Canvas>();
   let seq = 0;
@@ -182,7 +184,7 @@ export function createServer(
     process.once("SIGTERM", onExit);
   }
 
-  // What the browser needs to know about the machine lumen runs on: where the
+  // What the browser needs to know about the machine TajuUI runs on: where the
   // workspace is, and which editor to hand a clicked path to.
   const workspace: { editor: EditorId; cwd: string } = {
     editor: resolveEditor(process.env),
@@ -192,7 +194,7 @@ export function createServer(
   const distIndex = Bun.file(`${DIST_DIR}/index.html`);
 
   const server: Server<undefined> = Bun.serve({
-    port: opts.port ?? 4123,
+    port: opts.port ?? DEFAULT_PORT,
     hostname: host,
     async fetch(req, srv): Promise<Response | undefined> {
       const url = new URL(req.url);
@@ -200,7 +202,7 @@ export function createServer(
 
       // The canvas is reachable from any page the human happens to have open.
       // Vet every request before a handler runs.
-      const denied = guard(req, { bindHost: host, env: process.env.LUMEN_ALLOWED_HOSTS });
+      const denied = guard(req, { bindHost: host, env: process.env.TAJU_ALLOWED_HOSTS });
       if (denied) return denied;
 
       // --- WebSocket upgrade -------------------------------------------------
@@ -377,7 +379,7 @@ export function createServer(
           headers: { "content-type": "text/html; charset=utf-8" },
         });
       }
-      return new Response("lumen: web assets not built yet. Run `bun run build` first.", {
+      return new Response("TajuUI: web assets not built yet. Run `bun run build` first.", {
         status: 503,
       });
     },
@@ -403,7 +405,7 @@ export function createServer(
   });
 
   // With `port: 0` the OS picks; `server.port` is the one actually bound.
-  const boundPort = server.port ?? opts.port ?? 4123;
+  const boundPort = server.port ?? opts.port ?? DEFAULT_PORT;
 
   function publicUrl(): string {
     return publicUrlFor(host, boundPort);

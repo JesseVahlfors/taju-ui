@@ -55,13 +55,13 @@ export function buildStandaloneHtml(
   const title = doc.title || canvasTitle;
   html = html.replace(
     /<title>[^<]*<\/title>/,
-    `<title>${escapeHtml(title)} · lumen</title>`,
+    `<title>${escapeHtml(title)} · TajuUI</title>`,
   );
 
   // The app boots into read-only export mode when it finds this.
   return html.replace(
     "<body>",
-    `<body>\n<script>window.__LUMEN_DOC__ = ${embedJson({ ui: doc.ui, title })};</script>`,
+    `<body>\n<script>window.__TAJU_DOC__ = ${embedJson({ ui: doc.ui, title })};</script>`,
   );
 }
 

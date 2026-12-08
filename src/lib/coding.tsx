@@ -679,7 +679,7 @@ const DiffStat = defineComponent({
 const FileRef = defineComponent({
   name: "FileRef",
   description:
-    "A path the human can click to open in their editor at the right line — `path` is repo-relative (or absolute), `line`/`column` optional. Use it inline whenever you name a file you want them to look at. With no editor configured (LUMEN_EDITOR=none) it renders as plain monospace text, so it is always safe to use.",
+    "A path the human can click to open in their editor at the right line — `path` is repo-relative (or absolute), `line`/`column` optional. Use it inline whenever you name a file you want them to look at. With no editor configured (TAJU_EDITOR=none) it renders as plain monospace text, so it is always safe to use.",
   props: z.object({
     path: z.string().describe("Repo-relative or absolute path"),
     line: z.number().optional().describe("1-based line to open at"),

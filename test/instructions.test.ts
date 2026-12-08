@@ -46,7 +46,7 @@ describe("serverInstructions", () => {
 describe("skillDoc", () => {
   test("carries frontmatter Claude Code can index", () => {
     const [, frontmatter] = skillDoc().split("---\n");
-    expect(frontmatter).toContain("name: lumen");
+    expect(frontmatter).toContain("name: tajuui");
     expect(frontmatter).toMatch(/^description: .{40,}/m);
   });
 

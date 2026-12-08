@@ -1,6 +1,6 @@
-# Contributing to lumen
+# Contributing to TajuUI
 
-Thanks for being here. lumen is small, and that's on purpose — a change that
+Thanks for being here. TajuUI is small, and that's on purpose — a change that
 makes it easier to explain is usually the right one.
 
 ## Getting set up
@@ -13,14 +13,14 @@ git clone https://github.com/JesseVahlfors/taju-ui.git
 cd taju-ui
 bun run deps:preflight
 bun run build        # the server and the exporter both read ./dist at runtime
-bun run serve        # http://localhost:4123
+bun run serve        # http://localhost:4130
 ```
 
 Render something into it from another terminal:
 
 ```bash
 echo 'root = Page("Hello", [s])
-s = Stat("Revenue", "$1.2M", "+12%", "up")' | bun src/cli/lumen.ts render -
+s = Stat("Revenue", "$1.2M", "+12%", "up")' | bun src/cli/taju.ts render -
 ```
 
 For UI work, `bun run dev` gives you Vite with hot reload; run `bun run serve` at
@@ -54,13 +54,13 @@ Where a rule is right in general but wrong on one line, suppress it there with a
 | `src/lib/` | The component library: Zod-typed `defineComponent` definitions with React + Tailwind renderers. Shared by the browser (to render) and the server (to generate the guide), so the two cannot drift. |
 | `src/server/` | The `Bun.serve` server: static SPA, the REST API, the WebSocket broadcast, persistence, export, and the origin guard. |
 | `src/mcp/` | The MCP stdio server. Hosts the web server in-process. |
-| `src/cli/` | The `lumen` command. |
+| `src/cli/` | The `taju` command. |
 | `web/` | The Vite + React SPA — tabs, history rail, comment layer, Copy-feedback tray. |
 
 ### Adding a component
 
 Add it in `src/lib/`, and that is genuinely all: the browser renders it and
-`lumen prompt` / `get_ui_guide` documents it from the same definition. Give it a
+`taju prompt` / `get_ui_guide` documents it from the same definition. Give it a
 real `description` and `.describe()` each prop — that text *is* the guide the
 agent reads, and it's the only thing standing between the agent and a guess.
 
@@ -86,43 +86,24 @@ they're real, they're a known backlog, and they don't block your PR. Fixing one
 is a very welcome PR on its own.
 
 **Tests are `bun test`.** They run the real server on port 0, so they never
-collide with a lumen you have open, and they pass `statePath: null` so they never
-touch your `~/.lumen/state.json`. Please keep both properties.
+collide with a TajuUI you have open, and they pass `statePath: null` so they never
+touch your `~/.tajuui/state.json`. Please keep both properties.
 
 ## Commits and pull requests
 
-Write a commit subject that says what changed for a *user* of lumen — "Page long
+Write a commit subject that says what changed for a *user* of TajuUI — "Page long
 tables", "Fix IME Enter" — rather than what you did to the code. Explain the why
 in the body if it isn't obvious.
 
 Keep a pull request to one idea. If you're planning something large, open an
 issue first so we can agree on the shape before you spend the evening on it.
 
-## Releasing
+## Distribution
 
-For maintainers. lumen ships to npm as
-[`@shinyaigeek/lumen`](https://www.npmjs.com/package/@shinyaigeek/lumen), and the
-tag is the trigger:
-
-```bash
-# 1. bump the version and move the Unreleased notes into a new section
-#    (package.json + CHANGELOG.md, in one commit)
-# 2. tag it — the tag must match package.json, and the workflow checks
-git tag v0.2.0 && git push origin main --tags
-```
-
-[`.github/workflows/release.yml`](.github/workflows/release.yml) then re-runs
-lint, typecheck and tests, publishes with `--provenance` (so the tarball is
-verifiably built from that tag by that workflow), and opens the GitHub Release.
-The `prepack` script builds `./dist` into the tarball — the server and the
-exporter both read it at runtime, so a package without it installs but cannot
-serve. Publishing needs an `NPM_TOKEN` repository secret (an npm **Automation**
-token).
-
-Versions are never re-published: npm refuses a version that has existed, even
-after an unpublish. Cut a new patch instead.
+TajuUI is a private package. Consumer runtime support and distribution are
+deferred to release planning.
 
 ## License
 
 By contributing you agree that your contributions are licensed under the
-[MIT License](LICENSE), the same as the rest of lumen.
+[MIT License](LICENSE), the same as the rest of TajuUI.
