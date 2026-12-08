@@ -25,11 +25,12 @@ const incorporation = "- [ ] Incorporates review finding #102";
 const acceptedTask = { ...task, body: "## Acceptance criteria\n" + incorporation };
 
 type Issue = typeof task & { body?: string; pull_request?: object };
+type Issues = Partial<Record<string, Issue>>;
 type Case = {
   name: string;
   title?: string;
   body?: string | null;
-  issues?: Record<string, Issue>;
+  issues?: Issues;
   error?: string;
   requests?: string[];
 };
@@ -312,9 +313,11 @@ cases.push(
   },
 );
 
+const defaultIssues: Issues = { 101: task };
+
 test.each(cases)(
   "$name",
-  async ({ title: prTitle, body, issues = { 101: task }, error, requests }) => {
+  async ({ title: prTitle, body, issues = defaultIssues, error, requests }) => {
     const directory = await mkdtemp(join(tmpdir(), "taju-pr-task-"));
     const eventPath = join(directory, "event.json");
     const requested: string[] = [];
