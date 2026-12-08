@@ -1,6 +1,6 @@
 <!-- Start the PR title with the task ID from the issue title, for example M0-01: Short description. -->
 Closes #
-<!-- Insert the linked task issue number on the line above. -->
+<!-- Put the primary task number above. Add one standalone Closes line per incorporated and resolved review finding when the base permits it. For ordinary mentions use "Related issue: #123". -->
 
 ## Summary
 

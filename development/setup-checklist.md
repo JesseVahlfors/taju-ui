@@ -7,8 +7,14 @@
 - Audit implementer, independent reviewer and coordinator identities and effective approval, merge and bypass permissions without attempting any protected operation. Keep execution supervised until credential separation and enforcement are verified. Jesse decides whether and when to require repository checks.
 - Verify new positive and refusal paths using narrowly scoped checks. Document skipped checks and enforcement still pending.
 
+## Historical hosted verification
+
+During [PR #11](https://github.com/JesseVahlfors/taju-ui/pull/11), one PR task run was observed queued with no jobs and a second ended in startup failure with no jobs. The root cause remains unconfirmed. Both CI and PR task checks subsequently completed successfully on [PR #12](https://github.com/JesseVahlfors/taju-ui/pull/12/checks) and [PR #13](https://github.com/JesseVahlfors/taju-ui/pull/13/checks). Track a new incident issue if this recurs. M0-09 verifies hosted enforcement before requiring green checks.
+
 ## Inherited baseline
 
-At the fork baseline `68b6f20837dfa49d264e12acc41ee71418c25d0b`, a frozen install, the web build and application type-check succeeded. The original Windows run recorded 238 passing tests and 14 failures. Eleven failures concerned Windows data paths, one concerned symlink privileges, and two assumed POSIX persistence paths. The checkout formatter reported CRLF mismatches. The inherited CI runs on Ubuntu with floating Bun.
+At the fork baseline `68b6f20837dfa49d264e12acc41ee71418c25d0b`, a frozen install, the web build and application type-check succeeded. The original Windows run recorded 238 passing tests and 14 failures. Eleven failures concerned Windows data paths, one concerned symlink privileges, and two assumed POSIX persistence paths. The checkout formatter reported CRLF mismatches. At that baseline, inherited CI ran on Ubuntu with floating Bun. PR #13 subsequently pinned Bun 1.4.5.
+
+The Windows data-path and symlink cases are tracked in [#4](https://github.com/JesseVahlfors/taju-ui/issues/4), and persistence cases in [#5](https://github.com/JesseVahlfors/taju-ui/issues/5).
 
 Until M0-09 establishes mandatory green CI, compare against the inherited baseline under equivalent conditions. Report actual results for each PR and require that it introduces no new failures. The original Windows results can vary with checkout configuration and symlink privileges.
