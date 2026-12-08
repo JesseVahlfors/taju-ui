@@ -1,6 +1,6 @@
 <!-- Start the PR title with the task ID from the issue title, for example M0-01: Short description. -->
 Closes #
-<!-- Put the primary task number above. Add one standalone Closes line per incorporated and resolved review finding when the base permits it. For ordinary mentions use "Related issue: #123". -->
+<!-- Put the primary task number above. When the base permits, use a separate standalone closing line for each incorporated and resolved deferred review finding. Separate closing lines from surrounding prose with blank lines. Use "Related issue: #123" for ordinary mentions throughout the description. -->
 
 ## Summary
 

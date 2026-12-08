@@ -9,7 +9,7 @@
 
 ## Historical hosted verification
 
-During [PR #11](https://github.com/JesseVahlfors/taju-ui/pull/11), one PR task run was observed queued with no jobs and a second ended in startup failure with no jobs. The root cause remains unconfirmed. Both CI and PR task checks subsequently completed successfully on [PR #12](https://github.com/JesseVahlfors/taju-ui/pull/12/checks) and [PR #13](https://github.com/JesseVahlfors/taju-ui/pull/13/checks). Track a new incident issue if this recurs. M0-09 verifies hosted enforcement before requiring green checks.
+During [PR #11](https://github.com/JesseVahlfors/taju-ui/pull/11), [run 47899734132](https://github.com/JesseVahlfors/taju-ui/actions/runs/47899734132) was observed queued with no jobs and [run 47900541032](https://github.com/JesseVahlfors/taju-ui/actions/runs/47900541032) ended in startup failure with no jobs. The root cause remains unconfirmed. Both CI and PR task checks subsequently completed successfully on [PR #12](https://github.com/JesseVahlfors/taju-ui/pull/12/checks) and [PR #13](https://github.com/JesseVahlfors/taju-ui/pull/13/checks). Track a new incident issue if this recurs. M0-09 verifies hosted enforcement before requiring green checks.
 
 ## Inherited baseline
 

@@ -109,20 +109,49 @@ const cases: Case[] = [
     error: "distinct standalone",
   },
   {
-    name: "does not count incidental prose or plain references",
-    body: primary + "\n\n## Summary\nThis does not fix #4. Tracking issue #5.",
-    requests: ["101"],
-  },
-  {
-    name: "ignores commented and fenced closing examples",
+    name: "accepts ordinary mentions in prose, tables, and examples",
     body:
-      "<!--\nCloses #9\n-->\n" +
       primary +
-      "\n\n" +
-      summary +
-      "\n\n~~~markdown\nCloses #8\n~~~",
+      "\n\n## Summary\nRelated issue: #4. Issue #5 is outside scope." +
+      "\n\n| Related issue |\n| --- |\n| #9 |\n" +
+      "\n<!-- Ordinary note about #10 -->\n~~~markdown\nSee #11 for context.\n~~~",
     requests: ["101"],
   },
+  ...[
+    ["running prose", "This also closes #104."],
+    ["negated prose", "This does not fix #104."],
+    ["a table cell", "| Result | Fixes #104 |"],
+    ["a quoted list", "> - Resolves #104"],
+    ["inline code", "The example is \x60fixes #104\x60."],
+    ["emphasis", "The example is **Fixes** **#104**."],
+    [
+      "a Markdown link label",
+      "The example is [fixes](https://example.invalid/) [#104](https://example.invalid/104).",
+    ],
+    ["a reference-style link", "The example is [fixes][closing] [#104][issue]."],
+    ["a wrapped phrase", "This resolves\n#104."],
+    ["a qualified reference in prose", "This resolves example/an_issue#104."],
+    ["a URL in prose", "This closes <https://github.com/example/project/issues/104>."],
+    ["HTML and numeric entities", "It <b>fix&#101;s</b> &#35;104."],
+    ["named entities", "It fixes&colon;&nbsp;&num;104."],
+    ["HTML comments", "<!-- Closes #104 -->"],
+    ["a split keyword around a comment", "This fi<!-- note -->xes #104."],
+    ["fenced code", "~~~markdown\nCloses #104\n~~~"],
+    ["indented code", "    Closes #104"],
+    ["an HTML block", "<pre>\nCloses #104\n</pre>"],
+    ["a decorated heading", "## Closes #104"],
+    ["a paragraph continuation", "The rest of this paragraph follows\nCloses #104"],
+    ["a backslash escape", "It fixes \\#104."],
+    [
+      "a link with indirect issue text",
+      "It fixes [the issue](https://github.com/example/project/issues/104).",
+    ],
+  ].map(([context, phrase]) => ({
+    name: "rejects another closing phrase in " + context,
+    body: primary + "\n\n" + summary + "\n\n" + phrase,
+    error: "distinct standalone",
+    requests: [],
+  })),
   {
     name: "rejects a closing reference that exists only in a comment",
     body: "<!-- " + primary + " -->\n\n" + summary,

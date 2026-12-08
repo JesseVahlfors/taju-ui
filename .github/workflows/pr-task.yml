@@ -27,7 +27,7 @@ jobs:
           // Ignore examples in HTML comments and fenced code blocks.
           function visibleMarkdown(text) {
             let fence;
-            return (text ?? '').replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?(?:-->|$)/g, '').split('\n')
+            return (text ?? '').replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?(?:-->|$)/g, comment => comment.replace(/[^\n]/g, '')).split('\n')
               .map(line => {
                 const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
                 if (fence) {
@@ -51,12 +51,45 @@ jobs:
             return lines.slice(start + 1, end === -1 ? undefined : end).join('\n');
           }
 
-          const body = visibleMarkdown(pr.body);
-          const directive = /^[ \t]*(?:(?:> |[-+*] |\d+[.)] )+)?(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))(?::[ \t]*|[ \t]+)(?:#\d|https?:\/\/|\S+\/\S+#\d)/i;
-          const lines = body.split('\n').filter(line => directive.test(line));
-          const numbers = lines.map(line => /^Closes #([1-9]\d*)[ \t]*$/.exec(line)?.[1]);
-          if (!numbers.length || numbers.includes(undefined) || new Set(numbers).size !== numbers.length) {
-            throw new Error('Use distinct standalone Closes #<number> lines, with the task first.');
+          const description = (pr.body ?? '').replace(/\r\n?/g, '\n');
+          const body = visibleMarkdown(description);
+          const visibleLines = body.split('\n');
+          const standalone = /^Closes #([1-9]\d*)[ \t]*$/;
+          const numbers = [];
+          const remaining = description.split('\n').map((line, index) => {
+            const number = standalone.exec(line)?.[1];
+            if (!number || visibleLines[index] !== line) return line;
+            const separate = adjacent => !adjacent?.trim() || standalone.test(adjacent);
+            if (!separate(visibleLines[index - 1]) || !separate(visibleLines[index + 1])) return line;
+            numbers.push(number);
+            return '';
+          }).join('\n');
+
+          // Scan the whole remainder, including examples and negations. Normalize
+          // common formatting conservatively, without relying on GitHub's parser.
+          function hasPotentialDirective(text) {
+            const normalized = text
+              .replace(/&#(x[0-9a-f]{1,6}|\d{1,7});/gi, (entity, value) => {
+                const code = value[0].toLowerCase() === 'x'
+                  ? Number.parseInt(value.slice(1), 16) : Number(value);
+                return code <= 127 || code === 160 ? String.fromCharCode(code) : entity;
+              })
+              .replace(/&(?:num|colon|nbsp|Tab|NewLine);/gi, entity =>
+                ({ '&num;': '#', '&colon;': ':' })[entity.toLowerCase()] ?? ' ')
+              .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\n)]*)\)/gi, (link, label, url) =>
+                /^\s*(?:#\d|[\w.-]+\/[\w.-]+#\d)/.test(label) ||
+                /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))\b/i.test(label)
+                  ? label : url)
+              .replace(/\[([^\]\n]+)\]\[[^\]\n]*\]/g, '$1')
+              .replace(/<\/?[a-z][\w-]*(?:[ \t][^>\n]*)?[ \t]*\/?>/gi, '')
+              .replace(/[\x60*_~\\]/g, '');
+            return /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))\b[\s:()[\]<>|,.-]+(?:#\d|https?:\/\/|[\w.-]+\/[\w.-]+#\d)/i.test(normalized);
+          }
+
+          if (!numbers.length || new Set(numbers).size !== numbers.length ||
+              hasPotentialDirective(remaining) ||
+              hasPotentialDirective(remaining.replace(/<!--[\s\S]*?(?:-->|$)/g, ''))) {
+            throw new Error('Use distinct standalone Closes #<number> lines, with the task first. Rewrite other closing phrases as ordinary issue references.');
           }
 
           if (numbers.length > 10) throw new Error('GitHub allows at most ten linked issues per PR.');
