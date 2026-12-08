@@ -59,9 +59,12 @@ The browser updates instantly. See `lumen prompt` for the full language + compon
 
 ### From a clone instead
 
+Use [Bun 1.4.5](https://bun.sh) for a source checkout. The dependency preflight
+checks the Bun version and installs from the frozen lockfile.
+
 ```bash
-git clone https://github.com/Shinyaigeek/lumen.git && cd lumen
-bun install
+git clone https://github.com/JesseVahlfors/taju-ui.git && cd taju-ui
+bun run deps:preflight
 bun run build                        # bundles the web UI into ./dist
 bun src/cli/lumen.ts setup           # substitute for `lumen` in any command below
 ```
