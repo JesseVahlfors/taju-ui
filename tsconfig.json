@@ -19,5 +19,13 @@
       "@server/*": ["src/server/*"]
     }
   },
-  "include": ["src", "web", "vite.config.ts", "test", "playwright.config.ts", "e2e"]
+  "include": [
+    "src",
+    "web",
+    "vite.config.ts",
+    "test",
+    "scripts",
+    "playwright.config.ts",
+    "e2e"
+  ]
 }
