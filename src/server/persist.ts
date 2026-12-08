@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Canvas } from "./app";
 
 /**
- * lumen's state lives in memory, which meant a restart — of the editor, the
+ * TajuUI's state lives in memory, which meant a restart — of the editor, the
  * MCP client, the machine — silently threw away every canvas and its history.
  * This snapshots that state to a JSON file and restores it on startup.
  *
@@ -23,12 +23,12 @@ const DEBOUNCE_MS = 200;
 
 /**
  * Where to persist, or null to run purely in memory.
- * `LUMEN_STATE` takes a path, or "0"/"off"/"none" to disable.
+ * `TAJU_STATE` takes a path, or "0"/"off"/"none" to disable.
  */
 export function resolveStatePath(explicit?: string | null): string | null {
   if (explicit !== undefined) return explicit;
-  const env = process.env.LUMEN_STATE;
-  if (env === undefined || env === "") return join(homedir(), ".lumen", "state.json");
+  const env = process.env.TAJU_STATE;
+  if (env === undefined || env === "") return join(homedir(), ".tajuui", "state.json");
   if (env === "0" || env === "off" || env === "none") return null;
   return env;
 }
@@ -80,7 +80,7 @@ export function createSaver(
     } catch (e) {
       // Persistence is a convenience; a read-only HOME must not take down the
       // server, so report once per failed write and carry on in memory.
-      console.error("[lumen] could not save state:", (e as Error).message);
+      console.error("[taju] could not save state:", (e as Error).message);
     }
   };
 

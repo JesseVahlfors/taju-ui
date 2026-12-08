@@ -1,7 +1,7 @@
 import { guide } from "./library";
 
 /**
- * The Claude Code skill `lumen setup` installs.
+ * The Claude Code skill `taju setup` installs.
  *
  * The MCP server's `instructions` say *when* to render; they are short because
  * they cost tokens on every turn. This says *how*, and a skill is only read when
@@ -97,13 +97,13 @@ function recipeSection(): string {
 /** The rendered `SKILL.md`, frontmatter included. */
 export function skillDoc(): string {
   return `---
-name: lumen
-description: Render an answer as a live view in the human's browser instead of terminal prose — diffs, file trees, step-by-step plans, tables, charts, terminal output, and forms/choices whose answers come back to you. Use when explaining a code change, presenting results or data, walking through a plan, comparing options, asking the human to decide, or when they say "show me", "render", "図で", "lumen で".
+name: tajuui
+description: Render an answer as a live view in the human's browser instead of terminal prose — diffs, file trees, step-by-step plans, tables, charts, terminal output, and forms/choices whose answers come back to you. Use when explaining a code change, presenting results or data, walking through a plan, comparing options, asking the human to decide, or when they say "show me", "render", "図で", "TajuUI で".
 ---
 
-# lumen
+# TajuUI
 
-lumen is an MCP server that renders a view in the human's browser. Prefer showing
+TajuUI is an MCP server that renders a view in the human's browser. Prefer showing
 over telling: when an answer has structure — a diff, a plan, a comparison, a set
 of numbers — put it on the canvas and keep your terminal reply to a sentence or
 two. Do not render for a short factual answer or a single command; a view the
@@ -115,7 +115,7 @@ human must switch windows to read costs more than the sentence it saves.
    replaces the current view of its canvas.
 2. The human reviews it in the browser: they comment on parts, leave overall
    notes, and answer any \`Form\`/\`Choice\` you rendered.
-3. lumen batches all of that into one feedback prompt the human copies and
+3. TajuUI batches all of that into one feedback prompt the human copies and
    pastes back to you. It names each part by its statement id and quotes the
    part's source, and a submitted \`Form\`/\`Choice\` arrives as a \`data\` object
    of the exact field values.

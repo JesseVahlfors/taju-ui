@@ -56,9 +56,8 @@ an individual is officially representing the community in public spaces.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement through
-[GitHub private vulnerability reporting](https://github.com/Shinyaigeek/lumen/security/advisories/new)
-or by opening a minimal issue requesting a private contact. All complaints will
+reported to the community leaders responsible for enforcement by opening a
+minimal issue requesting a private contact. All complaints will
 be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

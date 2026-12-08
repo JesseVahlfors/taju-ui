@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in lumen doesn't behave the way it should.
+description: Something in TajuUI doesn't behave the way it should.
 labels: ["bug"]
 body:
   - type: markdown
@@ -32,9 +32,9 @@ body:
   - type: dropdown
     id: surface
     attributes:
-      label: How were you driving lumen?
+      label: How were you driving TajuUI?
       options:
-        - The CLI (lumen render / serve)
+        - The CLI (taju render / serve)
         - The MCP server (from Claude Code or another agent)
         - Both
     validations:
@@ -58,5 +58,5 @@ body:
     id: logs
     attributes:
       label: Server logs (optional)
-      description: lumen logs to stderr. Paste anything relevant.
+      description: TajuUI logs to stderr. Paste anything relevant.
       render: shell

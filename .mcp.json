@@ -1,9 +1,9 @@
 {
   "mcpServers": {
-    "lumen": {
+    "tajuui": {
       "command": "bun",
-      "args": ["src/cli/lumen.ts", "mcp"],
-      "env": { "LUMEN_PORT": "4123" }
+      "args": ["src/cli/taju.ts", "mcp"],
+      "env": { "TAJU_PORT": "4130" }
     }
   }
 }

@@ -8,7 +8,7 @@ body:
       label: What are you trying to do?
       description: >
         Describe the situation, not the solution. What does the agent want to
-        show, or what does the human want to do, that lumen makes hard today?
+        show, or what does the human want to do, that TajuUI makes hard today?
     validations:
       required: true
   - type: textarea

@@ -6,6 +6,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import {
   createServer,
+  DEFAULT_PORT,
   openBrowser,
   logInfo,
   DIST_DIR,
@@ -18,9 +19,9 @@ import { check } from "../lib/validate";
 import { mergeProgram } from "../lib/patch";
 
 export async function runMcp(opts: { host?: string } = {}) {
-  const port = Number(process.env.LUMEN_PORT ?? 4123);
+  const port = Number(process.env.TAJU_PORT ?? DEFAULT_PORT);
   // No --host on the command line when a client spawns us; createServer falls
-  // back to LUMEN_HOST, which is what `lumen setup --host` writes into the entry.
+  // back to TAJU_HOST, which is what `taju setup --host` writes into the entry.
   const host = opts.host;
   let app: LumenServer;
   try {
@@ -28,8 +29,8 @@ export async function runMcp(opts: { host?: string } = {}) {
   } catch (e) {
     if ((e as { code?: string }).code === "EADDRINUSE") {
       logInfo(
-        `port ${port} is already in use — probably another lumen (or an old one still running). ` +
-          `Stop it or set LUMEN_PORT to a free port.`,
+        `port ${port} is already in use — probably another TajuUI instance (or an old one still running). ` +
+          `Stop it or set TAJU_PORT to a free port.`,
       );
       process.exit(1);
     }
@@ -37,15 +38,15 @@ export async function runMcp(opts: { host?: string } = {}) {
   }
   logInfo(`web UI at ${app.url} — open it to watch renders live`);
   for (const u of app.lan) logInfo(`also reachable at ${u}`);
-  if (process.env.LUMEN_OPEN === "1") openBrowser(app.url);
+  if (process.env.TAJU_OPEN === "1") openBrowser(app.url);
 
   let opened = false;
 
   const server = new Server(
-    { name: "lumen", version: "0.1.0" },
+    { name: "tajuui", version: "0.1.0" },
     {
       capabilities: { tools: {} },
-      // This is where lumen tells the agent to reach for the canvas instead of
+      // This is where TajuUI tells the agent to reach for the canvas instead of
       // narrating into the terminal.
       instructions: serverInstructions({ url: app.url }),
     },
@@ -65,7 +66,7 @@ export async function runMcp(opts: { host?: string } = {}) {
           "multiple canvases (browser tabs) to keep alternatives side by side, e.g. when " +
           "branching from a comment. In the browser the user can comment on any part of " +
           "the view — or on a passage of text inside one, quoted back to you — and fill " +
-          "in any Form/Choice you rendered; lumen collects it all and the user pastes it " +
+          "in any Form/Choice you rendered; TajuUI collects it all and the user pastes it " +
           "to you as a single feedback message that names each part by its statement id.",
         inputSchema: {
           type: "object",
@@ -360,7 +361,7 @@ export async function runMcp(opts: { host?: string } = {}) {
                 `Exported canvas "${canvasId}" to ${path} (${format}). ` +
                 (format === "html"
                   ? "It is a self-contained page — it opens from disk with no server."
-                  : "It is the OpenUI Lang source; `lumen render` will replay it."),
+                  : "It is the OpenUI Lang source; `taju render` will replay it."),
             },
           ],
         };
@@ -498,7 +499,7 @@ export async function runMcp(opts: { host?: string } = {}) {
       const { doc, canvasId } = app.render(ui, title, canvasArg);
       if (!opened) {
         opened = true;
-        if (process.env.LUMEN_OPEN !== "0") openBrowser(app.url);
+        if (process.env.TAJU_OPEN !== "0") openBrowser(app.url);
       }
       let text = `Rendered (seq ${doc.seq}) on canvas "${canvasId}" at ${app.url} — the browser view updated live.`;
       // A form or a choice is a question: end the turn and say where the answer

@@ -53,7 +53,7 @@ export function buildPrompt(comments: Comment[]): string {
     : `canvas "${canvases[0]}"`;
 
   return [
-    `Feedback on your lumen view (${where}). Parts are named by their statement ` +
+    `Feedback on your TajuUI view (${where}). Parts are named by their statement ` +
       "id in the OpenUI Lang program you rendered; a `selected:` line means the " +
       "comment is about that passage of the rendered part, not the whole part; " +
       "`data:` lines are Form/Choice answers. Address each point, then update the " +

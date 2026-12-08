@@ -4,8 +4,8 @@ import React, { createContext, useContext } from "react";
  * Opening the file the canvas is talking about.
  *
  * `safeHref` refuses `vscode://` and every other custom scheme, and it is right
- * to: an href is written by the agent, the canvas is served from lumen's own
- * origin, and a scheme lumen does not understand is a scheme lumen cannot vouch
+ * to: an href is written by the agent, the canvas is served from TajuUI's own
+ * origin, and a scheme TajuUI does not understand is a scheme TajuUI cannot vouch
  * for. So the editor link is not an href the agent writes — it is built here,
  * from a fixed table of schemes, a workspace root the *server* supplies, and a
  * path. The agent chooses which file, never which protocol.
@@ -29,14 +29,14 @@ const suffix = (line?: number, column?: number) =>
   line ? `:${line}${column ? `:${column}` : ""}` : "";
 
 /**
- * Which editor to hand files to. `LUMEN_EDITOR` wins; otherwise we believe the
+ * Which editor to hand files to. `TAJU_EDITOR` wins; otherwise we believe the
  * terminal we were launched from, because an agent's server is nearly always a
  * child of the editor the human is reading the code in. `none` renders paths as
  * plain text — the right answer when neither is true, since a link that opens
  * nothing is worse than no link.
  */
 export function resolveEditor(env: Record<string, string | undefined>): EditorId {
-  const explicit = (env.LUMEN_EDITOR ?? "").trim().toLowerCase();
+  const explicit = (env.TAJU_EDITOR ?? "").trim().toLowerCase();
   if (explicit) return (EDITOR_IDS.includes(explicit) ? explicit : "none") as EditorId;
   const term = (env.TERM_PROGRAM ?? "").toLowerCase();
   if (term === "vscode") {

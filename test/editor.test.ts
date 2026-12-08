@@ -2,18 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { absolutePath, editorUri, resolveEditor } from "../src/lib/editor";
 
 describe("resolveEditor", () => {
-  test("an explicit LUMEN_EDITOR wins over anything sniffed", () => {
-    expect(resolveEditor({ LUMEN_EDITOR: "zed", TERM_PROGRAM: "vscode" })).toBe("zed");
+  test("an explicit TAJU_EDITOR wins over anything sniffed", () => {
+    expect(resolveEditor({ TAJU_EDITOR: "zed", TERM_PROGRAM: "vscode" })).toBe("zed");
   });
 
   // An unknown name must not become a scheme we then hand to the browser.
-  test("an unrecognised LUMEN_EDITOR falls back to none, not to a guess", () => {
-    expect(resolveEditor({ LUMEN_EDITOR: "emacs" })).toBe("none");
-    expect(resolveEditor({ LUMEN_EDITOR: "javascript" })).toBe("none");
+  test("an unrecognised TAJU_EDITOR falls back to none, not to a guess", () => {
+    expect(resolveEditor({ TAJU_EDITOR: "emacs" })).toBe("none");
+    expect(resolveEditor({ TAJU_EDITOR: "javascript" })).toBe("none");
   });
 
-  test("LUMEN_EDITOR=none turns links off", () => {
-    expect(resolveEditor({ LUMEN_EDITOR: "none", TERM_PROGRAM: "vscode" })).toBe("none");
+  test("TAJU_EDITOR=none turns links off", () => {
+    expect(resolveEditor({ TAJU_EDITOR: "none", TERM_PROGRAM: "vscode" })).toBe("none");
   });
 
   // The forks all keep TERM_PROGRAM=vscode, so their own markers decide.

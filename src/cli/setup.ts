@@ -5,8 +5,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { skillDoc } from "../lib/skill";
 
 /**
- * `lumen setup` registers lumen as an MCP server so the agent's client spawns it
- * for you — no `lumen serve` in a spare terminal.
+ * `taju setup` registers TajuUI as an MCP server so the agent's client spawns it
+ * for you — no `taju serve` in a spare terminal.
  *
  * MCP is a protocol with several clients, and they disagree only about where the
  * config lives and what the wrapper key is called. `CLIENTS` below holds that
@@ -28,11 +28,11 @@ export type ClientId =
   | "zed"
   | "codex";
 
-export const SERVER_NAME = "lumen";
+export const SERVER_NAME = "tajuui";
 
 /** The absolute path to this CLI, so the entry works from any directory. */
-export function lumenPath(): string {
-  return fileURLToPath(new URL("./lumen.ts", import.meta.url));
+export function tajuPath(): string {
+  return fileURLToPath(new URL("./taju.ts", import.meta.url));
 }
 
 export type McpEntry = {
@@ -42,18 +42,18 @@ export type McpEntry = {
 };
 
 /**
- * The client spawns lumen from this entry, so anything the server needs to know
+ * The client spawns TajuUI from this entry, so anything the server needs to know
  * has to travel in `env` — there is no command line for the human to type. That
  * is why a non-default bind host is recorded here rather than left to a flag.
  */
 export function mcpEntry(path: string, port: number, host?: string | null): McpEntry {
-  const env: Record<string, string> = { LUMEN_PORT: String(port) };
-  if (host) env.LUMEN_HOST = host;
+  const env: Record<string, string> = { TAJU_PORT: String(port) };
+  if (host) env.TAJU_HOST = host;
   return { command: "bun", args: [path, "mcp"], env };
 }
 
 /**
- * Merge lumen into a config, preserving everything else. `~/.claude.json` holds
+ * Merge the TajuUI entry into a config, preserving everything else. `~/.claude.json` holds
  * the user's OAuth session and every other server; rewriting it wholesale would
  * log them out.
  */
@@ -265,7 +265,7 @@ export function runSetup(opts: {
   if (!client) {
     throw new Error(`unknown client "${clientId}" — try one of ${CLIENT_IDS.join(", ")}`);
   }
-  const entry = mcpEntry(lumenPath(), opts.port, opts.host);
+  const entry = mcpEntry(tajuPath(), opts.port, opts.host);
   const written: string[] = [];
 
   const path = client.file(opts.scope, cwd, home);
@@ -319,11 +319,11 @@ export function setupReport(result: SetupResult, dryRun: boolean): string {
     `${verb}:`,
     ...result.written.map((p) => `  ${p}`),
     "",
-    `${label} now spawns lumen for you — no \`lumen serve\` needed.`,
+    `${label} now spawns TajuUI for you — no \`taju serve\` needed.`,
     result.client === "claude"
       ? "The skill teaches it OpenUI Lang and when a diff, a plan or a chart beats prose."
       : "It learns when to render from the instructions the server sends on connect; " +
-        "`lumen prompt` prints the full language guide if you want it in context.",
+        "`taju prompt` prints the full language guide if you want it in context.",
     "",
     "Comment on any part of a rendered view in the browser, then hit “Copy",
     "feedback” and paste it into your agent's chat.",

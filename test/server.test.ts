@@ -12,7 +12,7 @@ import {
 let app: LumenServer;
 
 // Port 0 lets the OS pick a free port, so tests never collide with a running
-// lumen; statePath null keeps them off the developer's real ~/.lumen/state.json.
+// lumen; statePath null keeps them off the developer's real ~/.tajuui/state.json.
 beforeEach(() => {
   app = createServer({ port: 0, statePath: null });
 });
@@ -190,17 +190,17 @@ describe("bind host", () => {
     }
   });
 
-  test("LUMEN_HOST binds when no host is passed — the MCP-spawned path", async () => {
-    const prev = process.env.LUMEN_HOST;
-    process.env.LUMEN_HOST = "0.0.0.0";
+  test("TAJU_HOST binds when no host is passed — the MCP-spawned path", async () => {
+    const prev = process.env.TAJU_HOST;
+    process.env.TAJU_HOST = "0.0.0.0";
     const fromEnv = createServer({ port: 0, statePath: null });
     try {
       expect(fromEnv.lan).toEqual(lanUrls("0.0.0.0", fromEnv.port));
       expect((await fetch(`${fromEnv.url}/api/state`)).status).toBe(200);
     } finally {
       fromEnv.stop();
-      if (prev === undefined) delete process.env.LUMEN_HOST;
-      else process.env.LUMEN_HOST = prev;
+      if (prev === undefined) delete process.env.TAJU_HOST;
+      else process.env.TAJU_HOST = prev;
     }
   });
 });

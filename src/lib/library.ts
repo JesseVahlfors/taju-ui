@@ -39,9 +39,9 @@ notes = Textarea("notes", "Anything else?", "optional", "", 3)`,
 ];
 
 /**
- * The system-prompt / guide describing OpenUI Lang and lumen's component
+ * The system-prompt / guide describing OpenUI Lang and TajuUI's component
  * vocabulary. An agent reads this, then emits an OpenUI Lang program that
- * lumen renders in the browser.
+ * TajuUI renders in the browser.
  */
 export function guide(): string {
   return library.prompt({

@@ -18,7 +18,7 @@ function fakeDist(js: string, css = ".x{color:red}"): string {
   writeFileSync(join(dir, "assets", "app.css"), css);
   writeFileSync(
     join(dir, "index.html"),
-    `<!doctype html><html><head><title>lumen</title>` +
+    `<!doctype html><html><head><title>TajuUI</title>` +
       `<script type="module" crossorigin src="./assets/app.js"></script>` +
       `<link rel="stylesheet" crossorigin href="./assets/app.css">` +
       `</head><body><div id="root"></div></body></html>`,
@@ -48,7 +48,7 @@ describe("buildStandaloneHtml", () => {
 
   test("embeds the program for the app to boot into export mode", () => {
     const html = buildStandaloneHtml(fakeDist("0"), doc('root = Page("Hi")'), "main");
-    const match = /window\.__LUMEN_DOC__ = (\{.*?\});/.exec(html);
+    const match = /window\.__TAJU_DOC__ = (\{.*?\});/.exec(html);
     expect(match).not.toBeNull();
     const parsed = JSON.parse(match![1]!.replaceAll("\\u003c", "<"));
     expect(parsed).toEqual({ ui: 'root = Page("Hi")', title: "Report" });
@@ -82,7 +82,7 @@ describe("buildStandaloneHtml", () => {
       doc("root = Page()", null),
       "My <canvas>",
     );
-    expect(named).toContain("<title>My &lt;canvas&gt; · lumen</title>");
+    expect(named).toContain("<title>My &lt;canvas&gt; · TajuUI</title>");
   });
 
   test("a dist without built assets fails loudly rather than emitting a broken page", () => {

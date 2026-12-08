@@ -44,7 +44,7 @@ describe("hostAllowed — DNS rebinding", () => {
     expect(hostAllowed("box.lan:4123", "box.lan")).toBe(true);
   });
 
-  test("LUMEN_ALLOWED_HOSTS vouches for a proxy in front of lumen", () => {
+  test("TAJU_ALLOWED_HOSTS vouches for a proxy in front of lumen", () => {
     expect(hostAllowed("lumen.internal", "localhost")).toBe(false);
     expect(hostAllowed("lumen.internal", "localhost", "lumen.internal")).toBe(true);
   });

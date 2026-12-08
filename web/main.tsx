@@ -27,13 +27,13 @@ const NO_HISTORY: RenderDoc[] = [];
 
 function useTheme(): [string, () => void] {
   const [theme, setTheme] = useState<string>(() => {
-    const saved = localStorage.getItem("lumen-theme");
+    const saved = localStorage.getItem("tajuui-theme");
     if (saved) return saved;
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   });
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
-    localStorage.setItem("lumen-theme", theme);
+    localStorage.setItem("tajuui-theme", theme);
   }, [theme]);
   return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))];
 }
@@ -44,7 +44,7 @@ const NO_EDITOR: EditorConfig = { editor: "none", cwd: "" };
 
 const NO_AWAITING: string[] = [];
 
-function useLumenSocket() {
+function useTajuSocket() {
   const [canvases, setCanvases] = useState<Canvas[]>([]);
   const [awaiting, setAwaiting] = useState<string[]>(NO_AWAITING);
   const [workspace, setWorkspace] = useState<EditorConfig>(NO_EDITOR);
@@ -101,7 +101,7 @@ function useLumenSocket() {
 
 /* ------------------------------------------------------- local comments */
 
-const COMMENTS_KEY = "lumen-comments";
+const COMMENTS_KEY = "tajuui-comments";
 
 function loadComments(): Comment[] {
   try {
@@ -229,7 +229,7 @@ function EmptyState() {
           </code>{" "}
           tool (or run{" "}
           <code className="rounded bg-black/10 px-1 py-0.5 font-mono text-xs dark:bg-white/10">
-            lumen render
+            taju render
           </code>
           ) and the result appears here, live.
         </p>
@@ -240,7 +240,7 @@ function EmptyState() {
 
 /**
  * The feedback tray: overall notes for the active canvas, plus the one exit —
- * copy everything recorded as a prompt for the agent. difit-style: lumen does
+ * copy everything recorded as a prompt for the agent. difit-style: TajuUI does
  * not talk to the agent; the human carries the batch across on the clipboard.
  */
 function FeedbackBar({
@@ -509,7 +509,7 @@ function TabBar({
 
 function App() {
   const [theme, toggleTheme] = useTheme();
-  const { canvases, connected, workspace, awaiting } = useLumenSocket();
+  const { canvases, connected, workspace, awaiting } = useTajuSocket();
   const {
     comments,
     record,
@@ -787,7 +787,7 @@ function App() {
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 text-sm text-white">
           ✦
         </span>
-        <span className="shrink-0 font-semibold tracking-tight">lumen</span>
+        <span className="shrink-0 font-semibold tracking-tight">TajuUI</span>
         {shown?.title && (
           // `min-w-32` gives the title first claim on the row: the toolbar wraps
           // to a second line rather than squeezing the name of what you're
@@ -1037,15 +1037,15 @@ function ExportedView({ doc }: { doc: { ui: string; title: string | null } }) {
         <Renderer response={doc.ui} library={webLibrary} />
       </div>
       <footer className="pb-6 text-center text-xs text-slate-400">
-        Exported from lumen ✦
+        Exported from TajuUI ✦
       </footer>
     </div>
   );
 }
 
 const exported = (
-  window as unknown as { __LUMEN_DOC__?: { ui: string; title: string | null } }
-).__LUMEN_DOC__;
+  window as unknown as { __TAJU_DOC__?: { ui: string; title: string | null } }
+).__TAJU_DOC__;
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

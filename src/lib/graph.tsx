@@ -229,7 +229,7 @@ function fit(text: string, width: number): string {
 export const Graph = defineComponent({
   name: "Graph",
   description:
-    "A node-and-edge diagram: architecture, dependency graph, state machine, data flow. `nodes` is an array of { id, label?, note?, tone? } and `edges` an array of { from, to, label? } naming node ids. lumen lays it out — parents above (or left of) what they point at. Use it whenever you would otherwise describe how parts connect in prose.",
+    "A node-and-edge diagram: architecture, dependency graph, state machine, data flow. `nodes` is an array of { id, label?, note?, tone? } and `edges` an array of { from, to, label? } naming node ids. TajuUI lays it out — parents above (or left of) what they point at. Use it whenever you would otherwise describe how parts connect in prose.",
   props: z.object({
     nodes: z
       .array(

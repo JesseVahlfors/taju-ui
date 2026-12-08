@@ -17,14 +17,14 @@ afterEach(() => {
 
 describe("resolveStatePath", () => {
   const withEnv = (value: string | undefined, fn: () => void) => {
-    const prev = process.env.LUMEN_STATE;
-    if (value === undefined) delete process.env.LUMEN_STATE;
-    else process.env.LUMEN_STATE = value;
+    const prev = process.env.TAJU_STATE;
+    if (value === undefined) delete process.env.TAJU_STATE;
+    else process.env.TAJU_STATE = value;
     try {
       fn();
     } finally {
-      if (prev === undefined) delete process.env.LUMEN_STATE;
-      else process.env.LUMEN_STATE = prev;
+      if (prev === undefined) delete process.env.TAJU_STATE;
+      else process.env.TAJU_STATE = prev;
     }
   };
 
@@ -35,7 +35,7 @@ describe("resolveStatePath", () => {
     });
   });
 
-  test("LUMEN_STATE takes a path, or switches persistence off", () => {
+  test("TAJU_STATE takes a path, or switches persistence off", () => {
     withEnv("/tmp/x.json", () => expect(resolveStatePath()).toBe("/tmp/x.json"));
     for (const off of ["0", "off", "none"]) {
       withEnv(off, () => expect(resolveStatePath()).toBeNull());
@@ -43,7 +43,7 @@ describe("resolveStatePath", () => {
   });
 
   test("the default lives under the home directory", () => {
-    withEnv(undefined, () => expect(resolveStatePath()).toMatch(/\.lumen\/state\.json$/));
+    withEnv(undefined, () => expect(resolveStatePath()).toMatch(/\.tajuui\/state\.json$/));
   });
 });
 
