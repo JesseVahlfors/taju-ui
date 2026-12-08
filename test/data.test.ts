@@ -69,6 +69,34 @@ function workspaceLinkSkipReason(type: WorkspaceLinkType): string | undefined {
   }
 }
 
+// All refusal fixtures are disposable and contain only synthetic data.
+function boundaryFixture() {
+  const parent = workspace();
+  const dir = join(parent, "project");
+  const sibling = join(parent, "project-next");
+  mkdirSync(dir);
+  mkdirSync(sibling);
+  const csv = join(sibling, "sample.csv");
+  const note = join(sibling, "note.txt");
+  writeFileSync(csv, "value\n42\n");
+  writeFileSync(note, "synthetic note\n");
+  return { dir, sibling, csv, note };
+}
+
+async function expectDataRefusal(dir: string, requested: string, reason: RegExp) {
+  const app = createServer({ host: "127.0.0.1", port: 0, statePath: null, cwd: dir });
+  try {
+    const response = await fetch(app.url + "/api/data?path=" + encodeURIComponent(requested));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      ok: false,
+      error: expect.stringMatching(reason),
+    });
+  } finally {
+    app.stop();
+  }
+}
+
 describe("parseDelimited", () => {
   test("splits a plain table", () => {
     expect(parseDelimited("a,b\n1,2\n", ",")).toEqual([
@@ -298,6 +326,69 @@ describe("resolveDataPath", () => {
     expect(() => resolveDataPath(dir, "sub.csv")).toThrow(/not a file/);
     expect(() => resolveDataPath(dir, "ghost.csv")).toThrow(/no such file/);
   });
+});
+
+describe("real filesystem and HTTP data refusals", () => {
+  const outsideReason = /outside the working directory/;
+  const extensionReason = /only .* files can be read/;
+
+  test("refuses relative and absolute paths to a synthetic sibling workspace", async () => {
+    const { dir, csv, note } = boundaryFixture();
+    const paths = ["../project-next/sample.csv", csv];
+    if (process.platform === "win32") paths.push("..\\project-next\\sample.csv");
+
+    for (const requested of paths) {
+      expect(() => resolveDataPath(dir, requested)).toThrow(outsideReason);
+      await expectDataRefusal(dir, requested, outsideReason);
+    }
+
+    expect(() => resolveDataPath(dir, note)).toThrow(extensionReason);
+    await expectDataRefusal(dir, note, extensionReason);
+  });
+
+  for (const [type, label] of [
+    ["file", "file symlink"],
+    ["junction", "directory junction"],
+  ] as const) {
+    const skipReason = workspaceLinkSkipReason(type);
+    const title = "refuses a real " + label + " to a synthetic sibling workspace";
+    test.skipIf(skipReason !== undefined)(
+      skipReason ? title + " — " + skipReason : title,
+      async () => {
+        const { dir, sibling, csv } = boundaryFixture();
+        const name = type === "file" ? "sample-link.csv" : "linked-reports";
+        const link = join(dir, name);
+        const requested = type === "file" ? name : name + "/sample.csv";
+        symlinkSync(type === "file" ? csv : sibling, link, type);
+        try {
+          expect(() => resolveDataPath(dir, requested)).toThrow(outsideReason);
+          await expectDataRefusal(dir, requested, outsideReason);
+        } finally {
+          if (type === "file") unlinkSync(link);
+          else rmdirSync(link);
+        }
+      },
+    );
+  }
+
+  const skipReason = workspaceLinkSkipReason("file");
+  const title = "refuses a real in-workspace file symlink to a disallowed extension";
+  test.skipIf(skipReason !== undefined)(
+    skipReason ? title + " — " + skipReason : title,
+    async () => {
+      const dir = workspace();
+      const note = join(dir, "note.txt");
+      const link = join(dir, "sample-link.csv");
+      writeFileSync(note, "synthetic note\n");
+      symlinkSync(note, link, "file");
+      try {
+        expect(() => resolveDataPath(dir, "sample-link.csv")).toThrow(extensionReason);
+        await expectDataRefusal(dir, "sample-link.csv", extensionReason);
+      } finally {
+        unlinkSync(link);
+      }
+    },
+  );
 });
 
 describe("readData", () => {
