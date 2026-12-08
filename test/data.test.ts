@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  rmdirSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import {
@@ -20,6 +29,45 @@ const workspace = () => {
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
+
+type WorkspaceLinkType = "file" | "junction";
+
+function workspaceLinkFixture(dir: string, type: WorkspaceLinkType) {
+  const reports = join(dir, "reports");
+  mkdirSync(reports);
+  const file = join(reports, "sample.csv");
+  writeFileSync(file, "value\n7\n");
+
+  const name = type === "file" ? "sample-link.csv" : "linked-reports";
+  const link = join(dir, name);
+  return {
+    file,
+    requested: type === "file" ? name : name + "/sample.csv",
+    create: () => symlinkSync(type === "file" ? file : reports, link, type),
+    remove: () => (type === "file" ? unlinkSync(link) : rmdirSync(link)),
+  };
+}
+
+function workspaceLinkSkipReason(type: WorkspaceLinkType): string | undefined {
+  if (type === "junction" && process.platform !== "win32") return "requires Windows";
+
+  const dir = mkdtempSync(join(tmpdir(), "lumen-data-link-check-"));
+  try {
+    const fixture = workspaceLinkFixture(dir, type);
+    try {
+      fixture.create();
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code && ["EPERM", "EACCES", "ENOSYS", "ENOTSUP", "EOPNOTSUPP"].includes(code)) {
+        return "link creation unavailable (" + code + ")";
+      }
+      throw error;
+    }
+    fixture.remove();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 describe("parseDelimited", () => {
   test("splits a plain table", () => {
@@ -210,6 +258,32 @@ describe("resolveDataPath", () => {
     }
   });
 
+  for (const [type, label] of [
+    ["file", "file symlink"],
+    ["junction", "directory junction"],
+  ] as const) {
+    const skipReason = workspaceLinkSkipReason(type);
+    const title = "reads approved data through a real in-workspace " + label;
+    test.skipIf(skipReason !== undefined)(
+      skipReason ? title + " — " + skipReason : title,
+      () => {
+        const dir = workspace();
+        const fixture = workspaceLinkFixture(dir, type);
+        fixture.create();
+        try {
+          expect(readData(dir, fixture.requested)).toEqual({
+            path: realpathSync.native(fixture.file),
+            columns: ["value"],
+            rows: [[7]],
+            truncated: false,
+          });
+        } finally {
+          fixture.remove();
+        }
+      },
+    );
+  }
+
   test("reads only data extensions", () => {
     const dir = workspace();
     writeFileSync(join(dir, "id_rsa"), "-----BEGIN");
@@ -325,6 +399,22 @@ describe("/api/data", () => {
         expect(res.body.ok).toBe(false);
         expect(res.body.error.length).toBeGreaterThan(0);
       }
+    } finally {
+      app.stop();
+    }
+  });
+
+  test("returns an extension refusal for an existing unapproved workspace file", async () => {
+    const dir = workspace();
+    writeFileSync(join(dir, "notes.txt"), "synthetic workspace note\n");
+    const app = createServer({ host: "127.0.0.1", port: 0, statePath: null, cwd: dir });
+    try {
+      const response = await fetch(app.url + "/api/data?path=notes.txt");
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        ok: false,
+        error: expect.stringMatching(/only .* files can be read/),
+      });
     } finally {
       app.stop();
     }
