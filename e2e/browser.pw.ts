@@ -222,3 +222,41 @@ test("round-trips literal text in trusted JavaScript and CSS assets", async ({
     await offline.close();
   }
 });
+
+test("round-trips literal <!-- and <script sequences in a trusted JavaScript asset", async ({
+  browser,
+}, info) => {
+  const dist = info.outputPath("double-escape-dist");
+  await mkdir(join(dist, "assets"), { recursive: true });
+  await writeFile(
+    join(dist, "index.html"),
+    '<!doctype html><html><head><meta charset="UTF-8"><title>TajuUI</title>' +
+      '<script type="module" src="./assets/app.js"></script></head>' +
+      '<body><p id="script-text"></p><p id="after-marker">after</p></body></html>',
+  );
+  const doubleEscapeText = "<!-- <script>alert(1)</script> <SCRIPT>x</SCRIPT>";
+  await writeFile(
+    join(dist, "assets", "app.js"),
+    'document.getElementById("script-text").textContent = ' +
+      JSON.stringify(doubleEscapeText) +
+      ";",
+  );
+  const snapshot = info.outputPath("double-escape.html");
+  await writeFile(
+    snapshot,
+    buildStandaloneHtml(dist, { seq: 1, ui, title, ts: 0 }, "main"),
+  );
+
+  const offline = await browser.newContext({ offline: true, serviceWorkers: "block" });
+  try {
+    const traffic = await watchTraffic(offline);
+    const { page } = traffic;
+    await page.goto(pathToFileURL(snapshot).href);
+    await expect(page.locator("#script-text")).toHaveText(doubleEscapeText);
+    await expect(page.locator("#after-marker")).toHaveText("after");
+    expect(traffic.sockets).toEqual([]);
+    traffic.expectQuiet();
+  } finally {
+    await offline.close();
+  }
+});

@@ -66,6 +66,20 @@ describe("buildStandaloneHtml", () => {
     expect(body).toContain("const after = 42;");
   });
 
+  test("`<!--` followed by `<script` cannot enter double-escaped state and preserves JS values", () => {
+    const js =
+      'const s = "<!-- <script>alert(1)</script> <SCRIPT>x</SCRIPT>"; const re = /<!--/u; const after = 99;';
+    const html = buildStandaloneHtml(fakeDist(js), doc("root = Page()"), "main");
+    const start = html.indexOf('<script type="module">');
+    const body = html.slice(start, html.indexOf("</script>", start));
+    expect(body).not.toContain("<!--");
+    expect(body).toContain("\\x3c!--");
+    expect(body).toContain("<\\/script>");
+    expect(body).toContain("<\\/SCRIPT>");
+    expect(body).toContain("/\\x3c!--/u");
+    expect(body).toContain("const after = 99;");
+  });
+
   test("a `<` in the program cannot start a tag from inside the JSON", () => {
     const html = buildStandaloneHtml(
       fakeDist("0"),
