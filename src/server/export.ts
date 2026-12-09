@@ -14,11 +14,16 @@ import type { RenderDoc } from "./app";
 export type ExportFormat = "html" | "oui";
 
 /**
- * Keep closing tags in the built bundle's literal text inside the script.
- * Escaping the slash preserves its value in JavaScript strings.
+ * Keep closing tags and HTML comment openers in the built bundle's literal
+ * text inside the script. Escaping `</script` and `<!--` prevents the HTML
+ * tokenizer from closing the element early or entering the script data
+ * double-escaped state (where `<!--` followed by `<script` neutralizes
+ * `</script>`), while preserving JavaScript string and regex values.
  */
 const escapeScript = (js: string): string =>
-  js.replace(/<\/script(?=[\t\n\f\r />])/gi, (tag) => "<\\/" + tag.slice(2));
+  js
+    .replace(/<\/script(?=[\t\n\f\r />])/gi, (tag) => "<\\/" + tag.slice(2))
+    .replace(/<!--/g, "\\x3c!--");
 
 /** Escape the opening angle bracket using CSS syntax, preserving string values. */
 const escapeStyle = (css: string): string =>
