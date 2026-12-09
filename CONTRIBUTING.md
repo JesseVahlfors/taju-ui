@@ -31,12 +31,15 @@ the same time so there's a server to talk to.
 ```bash
 bun run lint     # oxlint + oxfmt --check, the same command CI runs
 bun run check    # tsc --noEmit
-bun test
+bun test --coverage
 bun run build
+bun run test:browser
 ```
 
-`bun run format` applies the formatter and every safe fix. CI runs the dependency
-preflight and the four commands above on Ubuntu.
+`bun run format` applies the formatter and every safe fix. Hosted CI runs frozen
+dependency preflight and the verification commands on Ubuntu and Windows.
+Use Node 24 and follow the [browser setup](development/setup-checklist.md#browser-regression-suite)
+for your platform. Coverage appears in the Bun test output as supporting evidence.
 
 Linting is [oxlint](https://oxc.rs) (`.oxlintrc.json`) and formatting is oxfmt
 (`.oxfmtrc.json`); Markdown is left alone. Warnings fail the build, so a rule we

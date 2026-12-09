@@ -21,7 +21,7 @@ The suite reports the actual runner and browser versions. Playwright cases use
 
 ## Historical hosted verification
 
-During [PR #11](https://github.com/JesseVahlfors/taju-ui/pull/11), [run 47899734132](https://github.com/JesseVahlfors/taju-ui/actions/runs/47899734132) was observed queued with no jobs and [run 47900541032](https://github.com/JesseVahlfors/taju-ui/actions/runs/47900541032) ended in startup failure with no jobs. The root cause remains unconfirmed. Both CI and PR task checks subsequently completed successfully on [PR #12](https://github.com/JesseVahlfors/taju-ui/pull/12/checks) and [PR #13](https://github.com/JesseVahlfors/taju-ui/pull/13/checks). Track a new incident issue if this recurs. M0-09 verifies hosted enforcement before requiring green checks.
+During [PR #11](https://github.com/JesseVahlfors/taju-ui/pull/11), [run 47899734132](https://github.com/JesseVahlfors/taju-ui/actions/runs/47899734132) was observed queued with no jobs and [run 47900541032](https://github.com/JesseVahlfors/taju-ui/actions/runs/47900541032) ended in startup failure with no jobs. The root cause remains unconfirmed. Both CI and PR task checks subsequently completed successfully on [PR #12](https://github.com/JesseVahlfors/taju-ui/pull/12/checks) and [PR #13](https://github.com/JesseVahlfors/taju-ui/pull/13/checks). Track a new incident issue if this recurs. M0-09 records the verified cross-platform baseline below.
 
 ## Inherited baseline
 
@@ -29,4 +29,37 @@ At the fork baseline `68b6f20837dfa49d264e12acc41ee71418c25d0b`, a frozen instal
 
 The Windows data-path and symlink cases are tracked in [#4](https://github.com/JesseVahlfors/taju-ui/issues/4), and persistence cases in [#5](https://github.com/JesseVahlfors/taju-ui/issues/5).
 
-Until M0-09 establishes mandatory green CI, compare against the inherited baseline under equivalent conditions. Report actual results for each PR and require that it introduces no new failures. The original Windows results can vary with checkout configuration and symlink privileges.
+## Hosted CI baseline
+
+The [M0-09 candidate run](https://github.com/JesseVahlfors/taju-ui/actions/runs/48164643987)
+passed on the tested PR merge commit `41c0a73d4e29ff0aab488194417a4d35176aa604`.
+Both jobs used Bun 1.4.5, frozen preflight, lint and format, strict TypeScript
+checking (including the preflight script and both test suites), the full Bun suite
+with coverage, the production build, and all three browser tests with Playwright 1.65.2
+and Node 24.22.3. The two preflight refusal tests passed on both platforms.
+
+| GitHub check name | Runner | Bun passed / skipped / failed | Function / line coverage | Browser (3 passed per platform) |
+| --- | --- | --- | --- | --- |
+| [Verify Ubuntu](https://github.com/JesseVahlfors/taju-ui/actions/runs/48164643987/job/147826096525) | `ubuntu-latest` (Ubuntu 26.04) | 329 / 2 / 0 | 69.12% / 73.52% | Playwright-managed Chromium headless shell 159.0.8154.6 (build 1255) with OS dependencies |
+| [Verify Windows](https://github.com/JesseVahlfors/taju-ui/actions/runs/48164643987/job/147826097425) | `windows-2025` (Windows Server 2025) | 331 / 0 / 0 | 69.12% / 73.52% | Installed Google Chrome 158.0.8127.89 |
+
+- Checkout lint and format passed on both runner images under the repository's LF policy.
+- All eleven former data-path failure behaviors passed through the current data
+  and HTTP tests, including relative resolution, directory and missing-file diagnostics,
+  all eight data reader cases, and the Table HTTP response and refusals.
+- The default persistence path and corrupt or foreign snapshot cases passed on
+  both platforms.
+- Real file-symlink tests for approved in-workspace reads, sibling workspace refusal,
+  and disallowed in-workspace extensions passed on both hosted runners, including the
+  escape behavior in the former Windows symlink failure. Local Windows runs can skip
+  those three cases if link creation returns `EPERM`.
+- Ubuntu skipped reading approved data through a real in-workspace directory
+  junction and refusing a real directory junction to a sibling workspace. Both
+  cases require Windows and passed in the Windows job. The Windows job skipped
+  the Linux-only browser provisioning step and ran the full browser suite with Chrome.
+
+The verified matrix supersedes the inherited baseline exception when M0-09 is
+merged. Review policy requires green `Verify Ubuntu`, `Verify Windows` and
+[`task-contract`](https://github.com/JesseVahlfors/taju-ui/actions/runs/48164644182/job/147826096635).
+Coverage is supporting evidence without a percentage gate. GitHub branch
+protection is a separate, owner-controlled setting.
