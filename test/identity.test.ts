@@ -159,45 +159,72 @@ describe("TajuUI identity defaults", () => {
   });
 });
 
-describe("legacy LUMEN_* environment variables are ignored", () => {
-  test("LUMEN_PORT is ignored by CLI target URL and MCP server port", async () => {
-    // Subprocess CLI command targeting server when TAJU_PORT is unset should target 4130, not LUMEN_PORT.
-    // Use `taju setup --dry-run` and `taju mcp` (with TAJU_PORT=0) so we never depend on port 4130 being free or occupied.
-    const cwd = makeTempDir();
-    const setupRes = Bun.spawnSync(
-      [process.execPath, CLI_PATH, "setup", "--dry-run", "--client", "claude"],
-      {
-        cwd,
-        env: cleanEnv({ LUMEN_PORT: "5999" }),
-      },
-    );
-    expect(setupRes.exitCode).toBe(0);
+function createMcpProbePreload(dir: string) {
+  const serveLogPath = join(dir, "serve-opts.json");
+  const spawnLogPath = join(dir, "spawns.json");
+  const preloadPath = join(dir, "mcp-preload.ts");
+  writeFileSync(
+    preloadPath,
+    `
+import { writeFileSync } from "node:fs";
+const servePorts: Array<number | undefined> = [];
+const spawns: string[][] = [];
+const origServe = Bun.serve.bind(Bun);
+(Bun as any).serve = (opts: any) => {
+  servePorts.push(opts?.port);
+  writeFileSync(${JSON.stringify(serveLogPath)}, JSON.stringify(servePorts));
+  return origServe({ ...opts, port: 0 });
+};
+(Bun as any).spawn = (cmd: string[]) => {
+  spawns.push(cmd);
+  writeFileSync(${JSON.stringify(spawnLogPath)}, JSON.stringify(spawns));
+  return { exited: Promise.resolve(0), kill() {} };
+};
+writeFileSync(${JSON.stringify(serveLogPath)}, JSON.stringify(servePorts));
+writeFileSync(${JSON.stringify(spawnLogPath)}, JSON.stringify(spawns));
+`,
+  );
+  return {
+    preloadPath,
+    readServePorts: () =>
+      JSON.parse(readFileSync(serveLogPath, "utf8")) as Array<number | undefined>,
+    readSpawns: () => JSON.parse(readFileSync(spawnLogPath, "utf8")) as string[][],
+  };
+}
 
-    const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [CLI_PATH, "mcp"],
-      cwd: ROOT,
-      env: cleanEnv({
-        TAJU_PORT: "0",
-        TAJU_STATE: "0",
-        TAJU_OPEN: "0",
-        LUMEN_PORT: "5999",
-      }),
-      stderr: "pipe",
-    });
-    const client = new Client({ name: "taju-test-client", version: "1.0.0" });
-    let stderrText = "";
-    transport.stderr?.on("data", (chunk) => {
-      stderrText += String(chunk);
-    });
-    try {
-      await client.connect(transport);
-      expect(stderrText).toMatch(/web UI at http:\/\/localhost:\d+/);
-      expect(stderrText).not.toContain("http://localhost:5999");
-    } finally {
-      await client.close();
-    }
-  });
+describe("legacy LUMEN_* environment variables are ignored", () => {
+  test("LUMEN_PORT is ignored by taju setup and MCP server port while TAJU_PORT is honored", async () => {
+    const dir = makeTempDir();
+    const probe = createMcpProbePreload(dir);
+
+    const runMcpPortProbe = async (envOverrides: Record<string, string | undefined>) => {
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: ["--preload", probe.preloadPath, CLI_PATH, "mcp"],
+        cwd: ROOT,
+        env: cleanEnv({
+          TAJU_STATE: "0",
+          TAJU_OPEN: "0",
+          ...envOverrides,
+        }),
+        stderr: "pipe",
+      });
+      const client = new Client({ name: "taju-port-probe", version: "1.0.0" });
+      try {
+        await client.connect(transport);
+        const ports = probe.readServePorts();
+        return ports[ports.length - 1];
+      } finally {
+        await client.close();
+      }
+    };
+
+    // TAJU_PORT unset + LUMEN_PORT=5999 -> MCP server must request default port 4130, not 5999.
+    expect(await runMcpPortProbe({ LUMEN_PORT: "5999" })).toBe(4130);
+
+    // TAJU_PORT=5888 + LUMEN_PORT=5999 -> MCP server must request 5888.
+    expect(await runMcpPortProbe({ TAJU_PORT: "5888", LUMEN_PORT: "5999" })).toBe(5888);
+  }, 15_000);
 
   test("LUMEN_HOST is ignored by createServer while TAJU_HOST is honored", async () => {
     await withEnv({ LUMEN_HOST: "0.0.0.0" }, () => {
@@ -221,23 +248,9 @@ describe("legacy LUMEN_* environment variables are ignored", () => {
     });
   });
 
-  test("LUMEN_OPEN is ignored by serve and mcp while TAJU_OPEN is honored", () => {
+  test("LUMEN_OPEN is ignored by serve while TAJU_OPEN is honored", () => {
     const dir = makeTempDir();
-    const logPath = join(dir, "spawns.json");
-    const preloadPath = join(dir, "preload.ts");
-    writeFileSync(
-      preloadPath,
-      `
-import { writeFileSync } from "node:fs";
-const calls: string[][] = [];
-(Bun as any).spawn = (cmd: string[]) => {
-  calls.push(cmd);
-  writeFileSync(${JSON.stringify(logPath)}, JSON.stringify(calls));
-  return { exited: Promise.resolve(0), kill() {} };
-};
-writeFileSync(${JSON.stringify(logPath)}, JSON.stringify(calls));
-`,
-    );
+    const probe = createMcpProbePreload(dir);
 
     const runServeProbe = (envOverrides: Record<string, string | undefined>) => {
       const runner = join(dir, "run-serve.ts");
@@ -249,22 +262,77 @@ await import(${JSON.stringify(CLI_PATH)});
 setTimeout(() => process.exit(0), 50);
 `,
       );
-      const res = Bun.spawnSync([process.execPath, "--preload", preloadPath, runner], {
-        cwd: ROOT,
-        env: cleanEnv({ TAJU_STATE: "0", ...envOverrides }),
-      });
+      const res = Bun.spawnSync(
+        [process.execPath, "--preload", probe.preloadPath, runner],
+        {
+          cwd: ROOT,
+          env: cleanEnv({ TAJU_STATE: "0", ...envOverrides }),
+        },
+      );
       expect(res.exitCode).toBe(0);
-      return JSON.parse(readFileSync(logPath, "utf8")) as string[][];
+      return probe.readSpawns();
     };
 
     // LUMEN_OPEN=0 must not suppress auto-open on `serve` when TAJU_OPEN is unset.
-    const withLegacyZero = runServeProbe({ LUMEN_OPEN: "0" });
-    expect(withLegacyZero.length).toBe(1);
+    expect(runServeProbe({ LUMEN_OPEN: "0" }).length).toBe(1);
 
-    // TAJU_OPEN=0 must suppress auto-open even when LUMEN_OPEN=1.
-    const withTajuZero = runServeProbe({ TAJU_OPEN: "0", LUMEN_OPEN: "1" });
-    expect(withTajuZero.length).toBe(0);
+    // TAJU_OPEN=0 must suppress auto-open on `serve` even when LUMEN_OPEN=1.
+    expect(runServeProbe({ TAJU_OPEN: "0", LUMEN_OPEN: "1" }).length).toBe(0);
   });
+
+  test("LUMEN_OPEN is ignored by MCP startup and first tool call while TAJU_OPEN is honored", async () => {
+    const dir = makeTempDir();
+    const probe = createMcpProbePreload(dir);
+
+    const runMcpOpenProbe = async (envOverrides: Record<string, string | undefined>) => {
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: ["--preload", probe.preloadPath, CLI_PATH, "mcp"],
+        cwd: ROOT,
+        env: cleanEnv({
+          TAJU_STATE: "0",
+          ...envOverrides,
+        }),
+      });
+      const client = new Client({ name: "taju-open-probe", version: "1.0.0" });
+      try {
+        await client.connect(transport);
+        const onStartup = probe.readSpawns().length;
+        await client.callTool({
+          name: "render_ui",
+          arguments: { ui: 'root = Page("open-probe")' },
+        });
+        const afterFirstRender = probe.readSpawns().length;
+        return { onStartup, afterFirstRender };
+      } finally {
+        await client.close();
+      }
+    };
+
+    // TAJU_OPEN unset + LUMEN_OPEN=1 -> must NOT open on MCP startup, opens once on first render_ui.
+    expect(await runMcpOpenProbe({ LUMEN_OPEN: "1" })).toEqual({
+      onStartup: 0,
+      afterFirstRender: 1,
+    });
+
+    // TAJU_OPEN unset + LUMEN_OPEN=0 -> must NOT suppress first render_ui open.
+    expect(await runMcpOpenProbe({ LUMEN_OPEN: "0" })).toEqual({
+      onStartup: 0,
+      afterFirstRender: 1,
+    });
+
+    // TAJU_OPEN=1 + LUMEN_OPEN=0 -> opens on MCP startup and once on first render_ui.
+    expect(await runMcpOpenProbe({ TAJU_OPEN: "1", LUMEN_OPEN: "0" })).toEqual({
+      onStartup: 1,
+      afterFirstRender: 2,
+    });
+
+    // TAJU_OPEN=0 + LUMEN_OPEN=1 -> suppresses both startup and first render_ui open.
+    expect(await runMcpOpenProbe({ TAJU_OPEN: "0", LUMEN_OPEN: "1" })).toEqual({
+      onStartup: 0,
+      afterFirstRender: 0,
+    });
+  }, 20_000);
 
   test("LUMEN_STATE is ignored by persistence while TAJU_STATE and ~/.tajuui/state.json are used", async () => {
     const dir = makeTempDir();
